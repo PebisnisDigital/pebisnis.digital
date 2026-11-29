@@ -519,6 +519,72 @@ async function telegramFormattedCall<T>(
   }
 }
 
+// Media failures must not block the episode or its requested text material.
+async function sendEpisodePhoto(
+  token: string, chatId: string | number, path: string, caption: string,
+): Promise<SentMessage | null> {
+  const bucket = supabase.storage.from("channel-post-images");
+  const signed = await bucket.createSignedUrl(path, 300);
+  if (signed.error || !signed.data?.signedUrl) {
+    const probe = await bucket.download(path);
+    if (probe.data && probe.data.size === 0) {
+      console.warn("EPISODE_MEDIA_EMPTY", path);
+      return null;
+    }
+    throw new Error("EPISODE_IMAGE_SIGN_FAILED");
+  }
+  try {
+    return await telegramFormattedCall<SentMessage>(token, "sendPhoto", {
+      chat_id: chatId, photo: signed.data.signedUrl, caption,
+    }, "caption");
+  } catch (error) {
+    if (!(error instanceof TelegramApiError) || error.outcomeUnknown || error.code !== 400 ||
+        !/failed to get HTTP URL content|wrong file identifier\/HTTP URL specified|wrong type of the web page content/i.test(error.description)) throw error;
+    // Telegram explicitly rejected the URL, so a binary retry cannot duplicate a successful send.
+    const downloaded = await bucket.download(path);
+    if (downloaded.error || !downloaded.data) throw new Error("EPISODE_IMAGE_DOWNLOAD_FAILED");
+    if (downloaded.data.size === 0) {
+      console.warn("EPISODE_MEDIA_EMPTY", path);
+      return null;
+    }
+    const blob = downloaded.data;
+    const filename = path.split("/").pop() || "episode.webp";
+    const source = caption.slice(0, 1024);
+    const upload = async (html: boolean): Promise<SentMessage> => {
+      const form = new FormData();
+      form.set("chat_id", String(chatId));
+      form.set("caption", html ? sanitizeTelegramHtml(source) : plainTelegramText(source));
+      if (html) form.set("parse_mode", "HTML");
+      form.set("photo", blob, filename);
+      let response: Response;
+      try {
+        response = await fetch(`https://api.telegram.org/bot${token}/sendPhoto`, { method: "POST", body: form });
+      } catch { throw new TelegramApiError(0, "NETWORK_OUTCOME_UNKNOWN", true); }
+      let payload: TelegramApiEnvelope<SentMessage>;
+      try { payload = await response.json() as TelegramApiEnvelope<SentMessage>; }
+      catch { throw new TelegramApiError(response.status, "INVALID_TELEGRAM_RESPONSE", true); }
+      if (!response.ok || !payload.ok || payload.result === undefined) {
+        throw new TelegramApiError(payload.error_code ?? response.status, payload.description ?? "Telegram request failed");
+      }
+      return payload.result;
+    };
+    try {
+      try { return await upload(true); }
+      catch (uploadError) {
+        if (!isTelegramFormattingError(uploadError)) throw uploadError;
+        return await upload(false);
+      }
+    } catch (uploadError) {
+      if (uploadError instanceof TelegramApiError && !uploadError.outcomeUnknown && uploadError.code === 400 &&
+          /IMAGE_PROCESS_FAILED|PHOTO_INVALID_DIMENSIONS|file is too big|wrong file type|invalid photo|photo is empty/i.test(uploadError.description)) {
+        console.warn("EPISODE_MEDIA_REJECTED", path);
+        return null;
+      }
+      throw uploadError;
+    }
+  }
+}
+
 async function telegramSendPhotoBytes(
   token: string,
   body: { chat_id: number; caption: string; reply_markup: ReturnType<typeof checkoutButtons>; parse_mode?: "HTML" },
@@ -1414,16 +1480,13 @@ async function processCommentUpdate(
   const messageIds = Array.isArray(claim.dm_message_ids) ? [...claim.dm_message_ids] : [];
   try {
     if (messageIds.length === 0 && post.image_path) {
-      const signedImage = await supabase.storage.from("channel-post-images").createSignedUrl(post.image_path, 300);
-      if (signedImage.error || !signedImage.data?.signedUrl) throw new Error("COMMENT_IMAGE_SIGN_FAILED");
-      const imageMessage = await telegramFormattedCall<SentMessage>(runtime.bot_token, "sendPhoto", {
-        chat_id: user.private_chat_id,
-        photo: signedImage.data.signedUrl,
-        caption: botNotifications.reference_image_caption.slice(0, 1024),
-      }, "caption");
-      messageIds.push(imageMessage.message_id);
-      const imageProgress = await supabase.from("comment_claims").update({ dm_message_ids: messageIds }).eq("id", claim.id);
-      if (imageProgress.error) throw new OutcomeUnknownError("PROMPT_IMAGE_SENT_BUT_PROGRESS_SAVE_FAILED");
+      const imageMessage = await sendEpisodePhoto(runtime.bot_token, user.private_chat_id, post.image_path,
+        botNotifications.reference_image_caption.slice(0, 1024));
+      if (imageMessage) {
+        messageIds.push(imageMessage.message_id);
+        const imageProgress = await supabase.from("comment_claims").update({ dm_message_ids: messageIds }).eq("id", claim.id);
+        if (imageProgress.error) throw new OutcomeUnknownError("PROMPT_IMAGE_SENT_BUT_PROGRESS_SAVE_FAILED");
+      }
     }
     for (; nextPart < parts.length; nextPart += 1) {
       const sent = await telegramFormattedCall<SentMessage>(runtime.bot_token, "sendMessage", {
@@ -2197,25 +2260,15 @@ async function processChannelPost(job: Record<string, unknown>) {
     getBotToken(),
     getSetting<unknown>("telegram.channel_id"),
   ]);
-  let signedImageUrl: string | null = null;
-  if (channelPost.image_path) {
-    const signedImage = await supabase.storage.from("channel-post-images").createSignedUrl(channelPost.image_path, 300);
-    if (signedImage.error || !signedImage.data?.signedUrl) throw new Error("CHANNEL_POST_IMAGE_SIGN_FAILED");
-    signedImageUrl = signedImage.data.signedUrl;
-  }
   const channelId = chatIdFromSetting(channelSetting);
 
   try {
-    const sent = signedImageUrl
-      ? await telegramFormattedCall<SentMessage>(token, "sendPhoto", {
-          chat_id: channelId,
-          photo: signedImageUrl,
-          caption: channelPost.caption,
-        }, "caption")
-      : await telegramFormattedCall<SentMessage>(token, "sendMessage", {
-          chat_id: channelId,
-          text: channelPost.caption,
-        });
+    const photo = channelPost.image_path
+      ? await sendEpisodePhoto(token, channelId, channelPost.image_path, channelPost.caption)
+      : null;
+    const sent = photo ?? await telegramFormattedCall<SentMessage>(token, "sendMessage", {
+      chat_id: channelId, text: channelPost.caption,
+    });
     const numericChannelId = /^-?\d+$/.test(channelId) ? Number(channelId) : null;
     const { error: sentError } = await supabase.from("channel_posts").update({
       status: "SENT",
