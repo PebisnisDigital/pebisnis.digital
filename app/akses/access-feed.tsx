@@ -1,37 +1,18 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createClient } from "@supabase/supabase-js";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { SupabasePublicConfig } from "../lib/config";
-import { makeEpisodeDoodleCard } from "../dashboard/episode-visual";
-import batch08 from "../dashboard/batch08.json";
-import batch09 from "../dashboard/batch09.json";
-import batch10 from "../dashboard/batch10.json";
-import batch11 from "../dashboard/batch11.json";
-import batch12 from "../dashboard/batch12.json";
-import batch13 from "../dashboard/batch13.json";
 
 type Pillar = "PIKIR" | "PEMBELI" | "PRODUK" | "SISTEM";
 type Filter = "SEMUA" | Pillar;
 type View = "grid" | "feed" | "saved";
 type Episode = { day: number; pillar: Pillar; title: string; parts: string[]; imagePath: string | null; hook?: string };
-type PublicRow = { day_number: number; pillar: string; title: string; parts: unknown; image_path: string | null };
+type PublicRow = { day_number: number; pillar: string; title: string; parts: unknown; image_url: string | null };
 
 const PILLARS: Pillar[] = ["PIKIR", "PEMBELI", "PRODUK", "SISTEM"];
 const PILLAR_COLORS: Record<Pillar, string> = {
   PIKIR: "#eab865", PEMBELI: "#df8e9b", PRODUK: "#9ac4eb", SISTEM: "#9fc38c",
 };
-const STATIC_EPISODES: Episode[] = [
-  ...batch08.episodes, ...batch09.episodes, ...batch10.episodes,
-  ...batch11.episodes, ...batch12.episodes, ...batch13.episodes,
-].map((item) => ({
-  day: item.day,
-  pillar: item.pillar as Pillar,
-  title: item.image_hook,
-  parts: [item.material],
-  imagePath: null,
-  hook: item.image_hook,
-}));
 
 function Icon({ name, size = 24 }: { name: "grid" | "bookmark" | "bookmark-filled" | "search" | "close" | "arrow" | "share" | "heart" | "list" | "chevron-left" | "chevron-right" | "check" | "more" | "home" | "copy"; size?: number }) {
   const shape = { fill: "none", stroke: "currentColor", strokeWidth: 1.9, strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
@@ -87,25 +68,18 @@ function BrandAvatar({ compact = false }: { compact?: boolean }) {
 }
 
 export function AccessFeed({ config }: { config: SupabasePublicConfig | null }) {
-  // Deliberately anonymous: /akses never reads or refreshes an admin session.
-  const publicClient = useMemo(() => config ? createClient(config.url, config.publishableKey, {
-    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-  }) : null, [config?.url, config?.publishableKey]);
-  const [episodes, setEpisodes] = useState<Episode[]>(STATIC_EPISODES);
-  const [source, setSource] = useState<"static" | "live">("static");
+  const [episodes, setEpisodes] = useState<Episode[]>([]);
+  const [access, setAccess] = useState<"loading" | "locked" | "error" | "ready">("loading");
   const [filter, setFilter] = useState<Filter>("SEMUA");
   const [view, setView] = useState<View>("grid");
   const [search, setSearch] = useState("");
   const [showSearch, setShowSearch] = useState(false);
-  const [sort, setSort] = useState<"newest" | "oldest">("newest");
+  const [sort, setSort] = useState<"newest" | "oldest">("oldest");
   const [showCount, setShowCount] = useState(20);
   const [selectedDay, setSelectedDay] = useState<number | null>(null);
   const [saved, setSaved] = useState<number[]>([]);
   const [imageUrls, setImageUrls] = useState<Record<number, string>>({});
   const [toast, setToast] = useState("");
-  const fetchingImages = useRef(new Set<number>());
-  const ownedUrls = useRef(new Set<string>());
-  const mounted = useRef(true);
 
   useEffect(() => {
     try {
@@ -120,24 +94,38 @@ export function AccessFeed({ config }: { config: SupabasePublicConfig | null }) 
   }, []);
 
   useEffect(() => {
-    if (!publicClient) { setSource("static"); return; }
     let cancelled = false;
-    void Promise.resolve(publicClient.rpc("public_akses_episodes")).then(({ data, error }) => {
+    const fragment = new URLSearchParams(window.location.hash.slice(1)).get("token");
+    let token = fragment || "";
+    try {
+      if (!token) token = sessionStorage.getItem("pd-member-token") || "";
+      if (fragment && /^[0-9a-f]{64}$/.test(fragment)) sessionStorage.setItem("pd-member-token", fragment);
+    } catch {}
+    if (fragment) window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    if (!/^[0-9a-f]{64}$/.test(token)) { setAccess("locked"); return; }
+    if (!config) { setAccess("error"); return; }
+    void fetch(config.url + "/functions/v1/member-library", {
+      method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({token}), cache:"no-store",
+    }).then(async response => {
       if (cancelled) return;
-      if (error || !Array.isArray(data) || !data.length) { setSource("static"); return; }
-      const incoming = (data as PublicRow[]).map((row) => ({
-        day: row.day_number,
-        title: row.title,
-        pillar: normalizePillar(row.pillar),
-        parts: Array.isArray(row.parts) ? row.parts.filter((item): item is string => typeof item === "string") : [],
-        imagePath: row.image_path,
-        hook: STATIC_EPISODES.find((item) => item.day === row.day_number)?.hook,
-      }));
-      setEpisodes(incoming);
-      setSource("live");
-    }).catch(() => { if (!cancelled) setSource("static"); });
+      if (response.status === 401 || response.status === 403) {
+        try { sessionStorage.removeItem("pd-member-token"); } catch {}
+        setAccess("locked"); return;
+      }
+      if (!response.ok) { setAccess("error"); return; }
+      const result = await response.json();
+      if (!Array.isArray(result.episodes) || !result.episodes.length) { setAccess("error"); return; }
+      const rows = result.episodes as PublicRow[];
+      setEpisodes(rows.map(row => ({
+        day: row.day_number, title: row.title, pillar: normalizePillar(row.pillar),
+        parts: Array.isArray(row.parts) ? row.parts.filter((p): p is string => typeof p === "string") : [],
+        imagePath: null,
+      })));
+      setImageUrls(Object.fromEntries(rows.filter(row => row.image_url).map(row => [row.day_number, row.image_url!])));
+      setAccess("ready");
+    }).catch(() => { if (!cancelled) setAccess("error"); });
     return () => { cancelled = true; };
-  }, [publicClient]);
+  }, [config?.url]);
 
   const filtered = useMemo(() => {
     const needle = search.trim().toLowerCase();
@@ -154,34 +142,6 @@ export function AccessFeed({ config }: { config: SupabasePublicConfig | null }) 
   const selectedIndex = selected ? filtered.findIndex((episode) => episode.day === selected.day) : -1;
 
   useEffect(() => { setShowCount(20); }, [filter, search, view, sort]);
-
-  useEffect(() => {
-    const targets = [...visible, ...(selected ? [selected] : [])].filter((episode) => !imageUrls[episode.day] && !fetchingImages.current.has(episode.day));
-    if (!targets.length) return;
-    for (const episode of targets) fetchingImages.current.add(episode.day);
-    const supabase = publicClient;
-    async function resolveImage(episode: Episode) {
-      let url = "";
-      if (supabase && episode.imagePath && source === "live") {
-        const result = await supabase.storage.from("channel-post-images").createSignedUrl(episode.imagePath, 3600);
-        if (!result.error && result.data?.signedUrl) url = result.data.signedUrl;
-      }
-      if (!url && episode.hook) {
-        const card = await makeEpisodeDoodleCard({ day: episode.day, pillar: episode.pillar, image_hook: episode.hook });
-        url = URL.createObjectURL(card);
-        ownedUrls.current.add(url);
-      }
-      if (mounted.current && url) setImageUrls((current) => ({ ...current, [episode.day]: url }));
-      fetchingImages.current.delete(episode.day);
-    }
-    void Promise.all(targets.map((episode) => resolveImage(episode).catch(() => { fetchingImages.current.delete(episode.day); })));
-  }, [publicClient, imageUrls, selected, source, visible]);
-
-  useEffect(() => {
-    const owner = ownedUrls.current;
-    mounted.current = true;
-    return () => { mounted.current = false; for (const url of owner) URL.revokeObjectURL(url); };
-  }, []);
 
   useEffect(() => {
     if (selectedDay === null) return;
@@ -227,6 +187,12 @@ export function AccessFeed({ config }: { config: SupabasePublicConfig | null }) 
   const goGrid = () => { setView("grid"); document.getElementById("ig-posts")?.scrollIntoView({ behavior: "smooth" }); };
   const material = selected ? readMaterial(selected) : null;
 
+  if (access !== "ready") return <div className="ig-akses"><main><section className="ig-profile" style={{display:"block",maxWidth:460,margin:"70px auto",padding:24,textAlign:"center"}}>
+    <BrandAvatar /><h1>PEBISNIS.DIGITAL</h1><h2>{access==="loading"?"Memeriksa akses...":access==="error"?"Koneksi sedang bermasalah":"Khusus pembeli"}</h2>
+    <p>{access==="loading"?"Sebentar, materi sedang disiapkan.":access==="error"?"Coba buka ulang halaman ini.":"Buka magic link dari chat pribadi bot. Jika belum punya link atau sudah kedaluwarsa, ketik AKSES di bot Telegram."}</p>
+    {access==="error" && <button onClick={()=>window.location.reload()}>Coba lagi</button>}
+    <p>365 episode · Tanpa password</p>
+  </section></main></div>;
   return (
     <div className="ig-akses">
       <header className="ig-site-head">
@@ -243,9 +209,9 @@ export function AccessFeed({ config }: { config: SupabasePublicConfig | null }) 
           <div className="ig-profile-info">
             <div className="ig-name-row"><h1>pebisnis.digital</h1><span className="ig-verified" title="Pebisnis Digital"><Icon name="check" size={13} /></span><span className="ig-name-icon">✳</span></div>
             <div className="ig-stats">
-              <span><b>{source === "live" ? episodes.length : 365}</b> postingan</span>
+              <span><b>{episodes.length}</b> postingan</span>
               <span><b>4</b> pilar belajar</span>
-              <span><b>Gratis</b> dibaca</span>
+              <span><b>Member</b> aktif</span>
             </div>
             <div className="ig-bio">
               <strong>PEBISNIS DIGITAL</strong>
@@ -279,13 +245,13 @@ export function AccessFeed({ config }: { config: SupabasePublicConfig | null }) 
 
           <div className={view === "feed" ? "ig-photo-grid ig-photo-list" : "ig-photo-grid"}>
             {visible.map((episode) => <button className="ig-tile" key={episode.day} onClick={() => showEpisode(episode.day)} aria-label={"Baca materi EPS " + episode.day + ": " + episode.title}>
-              {imageUrls[episode.day] ? <img src={imageUrls[episode.day]} alt={"Ilustrasi EPS " + episode.day} loading="lazy" /> : <span className="ig-tile-fallback"><small>PEBISNIS.DIGITAL</small><b>{episode.hook || episode.title}</b><em>EPS {String(episode.day).padStart(3, "0")}</em></span>}
+              {imageUrls[episode.day] ? <img src={imageUrls[episode.day]} alt={"Ilustrasi EPS " + episode.day} loading="lazy" onError={()=>setImageUrls(current=>{const next={...current};delete next[episode.day];return next;})} /> : <span className="ig-tile-fallback"><small>PEBISNIS.DIGITAL</small><b>{episode.hook || episode.title}</b><em>EPS {String(episode.day).padStart(3, "0")}</em></span>}
               <span className="ig-tile-shade"><strong><Icon name="heart" size={18} /> EPS {String(episode.day).padStart(3, "0")}</strong><small>Buka materi</small></span>
               <span className="ig-tile-number">{String(episode.day).padStart(3, "0")}</span>
             </button>)}
           </div>
 
-          {source !== "live" && <div className="ig-sync-note" role="status"><span>✦</span><p><b>{episodes.length} episode bisa dibaca sekarang.</b> Arsip sisanya menunggu sambungan baca publik ke kalender. Pengunjung tetap tidak perlu login.</p></div>}
+          
           {!filtered.length && <div className="ig-empty"><Icon name="search" size={32} /><h2>Belum ada di sini.</h2><p>Coba cari episode lain atau pilih kategori berbeda.</p><button onClick={() => { setFilter("SEMUA"); setSearch(""); setView("grid"); }}>Lihat Semua</button></div>}
           {filtered.length > showCount && <button className="ig-more" onClick={() => setShowCount((count) => count + 20)}>Muat postingan lagi <Icon name="arrow" size={17} /></button>}
           <p className="ig-footer">© {new Date().getFullYear()} Pebisnis Digital · Belajar, praktik, lanjut lagi.</p>
@@ -299,12 +265,12 @@ export function AccessFeed({ config }: { config: SupabasePublicConfig | null }) 
         {selectedIndex > 0 && <button className="ig-prev" onClick={() => setSelectedDay(filtered[selectedIndex - 1].day)} aria-label="Episode sebelumnya"><Icon name="chevron-left" /></button>}
         <article className="ig-modal" role="dialog" aria-modal="true" aria-label={"Materi EPS " + selected.day}>
           <div className="ig-modal-media">
-            {imageUrls[selected.day] ? <img src={imageUrls[selected.day]} alt={"Gambar EPS " + selected.day} /> : <span className="ig-modal-placeholder"><span>PEBISNIS.DIGITAL</span><strong>{selected.hook || material.title}</strong><small>EPS {selected.day}</small></span>}
+            {imageUrls[selected.day] ? <img src={imageUrls[selected.day]} alt={"Gambar EPS " + selected.day} onError={()=>setImageUrls(current=>{const next={...current};delete next[selected.day];return next;})} /> : <span className="ig-modal-placeholder"><span>PEBISNIS.DIGITAL</span><strong>{selected.hook || material.title}</strong><small>EPS {selected.day}</small></span>}
           </div>
           <div className="ig-modal-content">
             <div className="ig-modal-author"><BrandAvatar compact /><div><strong>pebisnis.digital <span className="ig-verified ig-verified-small"><Icon name="check" size={10} /></span></strong><small>EPS {String(selected.day).padStart(3, "0")} · {selected.pillar}</small></div><button onClick={() => void share(selected.day)} aria-label="Bagikan"><Icon name="more" /></button></div>
             <div className="ig-modal-reading"><span className="ig-episode-label">EPISODE {String(selected.day).padStart(3, "0")} / 365 <span>·</span> {selected.pillar}</span><h2>{material.title}</h2>{material.sections.map((section, index) => <section className="ig-section" key={index}>{section.heading && <h3>{section.heading}</h3>}{section.body && <p>{section.body}</p>}</section>)}<div className="ig-reading-signoff">✳ Simpan ilmunya. Praktikkan langkahnya.</div></div>
-            <div className="ig-modal-bottom"><div className="ig-modal-tools"><button onClick={() => toggleSaved(selected.day)} aria-label={saved.includes(selected.day) ? "Hapus simpan" : "Simpan materi"} title="Simpan">{<Icon name={saved.includes(selected.day) ? "bookmark-filled" : "bookmark"} />}</button><button onClick={() => void share(selected.day)} aria-label="Bagikan" title="Bagikan"><Icon name="share" /></button><button onClick={() => { void navigator.clipboard.writeText(material.title + "\n\n" + material.sections.map((section) => section.heading + "\n" + section.body).join("\n\n")).then(() => setToast("Materi disalin")); }} aria-label="Salin materi" title="Salin materi"><Icon name="copy" /></button></div><span>{saved.includes(selected.day) ? "Tersimpan ✓" : "Materi gratis • Tanpa komentar"}</span></div>
+            <div className="ig-modal-bottom"><div className="ig-modal-tools"><button onClick={() => toggleSaved(selected.day)} aria-label={saved.includes(selected.day) ? "Hapus simpan" : "Simpan materi"} title="Simpan">{<Icon name={saved.includes(selected.day) ? "bookmark-filled" : "bookmark"} />}</button><button onClick={() => void share(selected.day)} aria-label="Bagikan" title="Bagikan"><Icon name="share" /></button><button onClick={() => { void navigator.clipboard.writeText(material.title + "\n\n" + material.sections.map((section) => section.heading + "\n" + section.body).join("\n\n")).then(() => setToast("Materi disalin")); }} aria-label="Salin materi" title="Salin materi"><Icon name="copy" /></button></div><span>{saved.includes(selected.day) ? "Tersimpan ✓" : "Materi member • Tanpa komentar"}</span></div>
           </div>
         </article>
         {selectedIndex >= 0 && selectedIndex < filtered.length - 1 && <button className="ig-next" onClick={() => setSelectedDay(filtered[selectedIndex + 1].day)} aria-label="Episode selanjutnya"><Icon name="chevron-right" /></button>}
