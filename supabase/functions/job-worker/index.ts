@@ -1699,6 +1699,7 @@ async function processTelegramUpdate(job: Record<string, unknown>, controls: Eme
 
   if (!identity || identity.is_bot || chat.type !== "private") return;
 
+  const libraryRequested = /^\/?akses(?:@[A-Za-z0-9_]+)?$/i.test(update.message?.text?.trim() ?? "");
   const start = parseStart(update.message?.text);
   const subscribe = isSubscribeCommand(update.message?.text);
   const buy = isBuyCommand(update.message?.text);
@@ -1707,10 +1708,10 @@ async function processTelegramUpdate(job: Record<string, unknown>, controls: Eme
   const callbackAction = callback?.data ?? null;
   const proofUploadOrderId = paymentProofUploadOrderId(callbackAction);
   const checkoutRequested = buy || callbackAction === "checkout:create";
-  if (!start.isStart && !subscribe && !checkoutRequested && !proofCandidate && !proofUploadOrderId && callbackAction !== "onboarding:check" && callbackAction !== "broadcast:unsubscribe") return;
+  if (!libraryRequested && !start.isStart && !subscribe && !checkoutRequested && !proofCandidate && !proofUploadOrderId && callbackAction !== "onboarding:check" && callbackAction !== "broadcast:unsubscribe") return;
 
   const userId = await registerUser(workspaceId, identity, chat.id);
-  const responseKey = start.isStart
+  const responseKey = libraryRequested ? "command:member-library" : start.isStart
     ? `start:${start.parameter ?? "home"}`
     : subscribe
       ? "command:subscribe"
@@ -1726,6 +1727,32 @@ async function processTelegramUpdate(job: Record<string, unknown>, controls: Eme
 
   if (callback?.id) await telegramCall<true>(token, "answerCallbackQuery", { callback_query_id: callback.id });
   if (!delivery.shouldSend) return;
+
+  if (libraryRequested) {
+    const {data: orders,error: orderError}=await supabase.from("purchase_orders")
+      .select("id").eq("workspace_id",workspaceId).eq("user_id",userId)
+      .eq("status","PAID").eq("product_label","PEBISNIS DIGITAL TELEGRAM")
+      .eq("is_test",false).or("gateway_is_test.eq.false,gateway_is_test.is.null")
+      .order("paid_at",{ascending:false}).limit(1);
+    if(orderError)throw new Error("MEMBER_LIBRARY_ORDER_READ_FAILED");
+    const url = orders?.[0]?.id ? await issueMemberLibraryUrl(orders[0].id) : null;
+    if(!url) {
+      await sendReservedText(token,chat.id,delivery.id,"Akses 365 materi khusus pembeli lunas. Ketik BELI untuk mendaftar.");
+      return;
+    }
+    try {
+      const sent=await telegramFormattedCall<SentMessage>(token,"sendMessage",{
+        chat_id:chat.id,text:"Akses member aktif! Buka semua 365 episode tanpa menunggu. Link pribadi berlaku 30 hari; ketik AKSES lagi untuk memperbaruinya. Jangan bagikan link ini.",
+        reply_markup:{inline_keyboard:[[{text:"Buka 365 Materi",url}]]}
+      });
+      await finishResponse(delivery.id,"SENT",sent.message_id);
+    } catch(error) {
+      const e=error instanceof TelegramApiError?error:null;
+      await finishResponse(delivery.id,e?.outcomeUnknown?"OUTCOME_UNKNOWN":"FAILED",undefined,e?"TELEGRAM_"+e.code:"SEND_FAILED");
+      throw error;
+    }
+    return;
+  }
 
   if (proofCandidate && update.message) {
     await processPaymentProof(token, userId, chat.id, update.message, proofCandidate, delivery.id);
@@ -2047,6 +2074,13 @@ async function processFollowUpStep(job: Record<string, unknown>) {
   }
 }
 
+async function issueMemberLibraryUrl(orderId: string): Promise<string | null> {
+  const {data,error}=await supabase.rpc("member_library_issue",{p_order_id:orderId});
+  if(error)throw new Error("MEMBER_LIBRARY_LINK_ISSUE_FAILED");
+  if(typeof data!=="string"||! /^[0-9a-f]{64}$/.test(data))return null;
+  return "https://pebisnisdigital-sepia.vercel.app/akses#token="+data;
+}
+
 async function processPurchaseAccess(job: Record<string, unknown>) {
   const orderId = String(job.entity_id ?? "");
   if (!orderId) throw new Error("PURCHASE_ORDER_ID_MISSING");
@@ -2068,11 +2102,12 @@ async function processPurchaseAccess(job: Record<string, unknown>) {
     chat_id: order.private_chat_id,
     text: renderPersonalizedText(notificationSettings.paid_order_text.trim(), identity, order),
   };
-  if (settings.access_button_text.trim() && /^https:\/\//i.test(settings.access_button_url.trim())) {
-    body.reply_markup = { inline_keyboard: [[{
-      text: settings.access_button_text.trim().slice(0, 64),
-      url: settings.access_button_url.trim(),
-    }]] };
+  const libraryUrl = await issueMemberLibraryUrl(order.id);
+  if (libraryUrl) {
+    body.text = String(body.text) + "\n\n365 materi langsung terbuka. Link pribadi berlaku 30 hari. Ketik AKSES di bot untuk meminta link baru.";
+    body.reply_markup = { inline_keyboard: [[{ text: "Buka 365 Materi", url: libraryUrl }]] };
+  } else if (settings.access_button_text.trim() && /^https:\/\//i.test(settings.access_button_url.trim())) {
+    body.reply_markup = { inline_keyboard: [[{ text: settings.access_button_text.trim().slice(0, 64), url: settings.access_button_url.trim() }]] };
   }
 
   await supabase.from("purchase_orders").update({ access_delivery_status: "SENDING", access_failure_code: null }).eq("id", order.id);
