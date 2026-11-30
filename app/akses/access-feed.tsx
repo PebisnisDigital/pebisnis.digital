@@ -41,24 +41,17 @@ function normalizePillar(value: string): Pillar {
 }
 
 function cleanText(text: string) {
-  return text.replace(/<\/?(?:b|i|strong|em|blockquote|p|br)(?:\s[^>]*)?\s*\/?>/gi, "")
+  return text.replace(/<br\s*\/?>/gi, "\n").replace(/<\/?(?:b|i|strong|em|blockquote|p)(?:\s[^>]*)?\s*\/?>/gi, "")
     .replace(/Save materi ini, karena akan terhapus 24 jam ke depan\.?/gi, "").trim();
 }
 
 function readMaterial(episode: Episode) {
-  const blocks = episode.parts.flatMap((part) => cleanText(part).split(/\n\s*---\s*\n|\n\s*\n\s*---\s*\n\s*\n/g))
-    .map((part) => part.trim()).filter(Boolean);
-  const firstLines = (blocks.shift() ?? "").split("\n").map((line) => line.trim()).filter(Boolean);
-  if (/^(EPS|DAY)\s+\d+/i.test(firstLines[0] ?? "")) firstLines.shift();
-  const title = firstLines.shift() || episode.title;
-  const sections: Array<{ heading: string; body: string }> = [];
-  if (firstLines.length) sections.push({ heading: "", body: firstLines.join("\n") });
-  for (const block of blocks) {
-    const lines = block.split("\n").map((line) => line.trim());
-    const heading = lines.shift() ?? "";
-    sections.push({ heading, body: lines.join("\n").trim() });
-  }
-  return { title, sections };
+  const text = episode.parts.map(cleanText).filter(Boolean).join("\n\n");
+  const lines = text.split("\n");
+  while (lines.length && (!lines[0].trim() || /^(?:EPS|DAY)\s+\d+\s*(?:[·|–—-]\s*(?:PIKIR|PEMBELI|PRODUK|SISTEM))?\s*$/i.test(lines[0].trim()) || /^(PIKIR|PEMBELI|PRODUK|SISTEM)$/i.test(lines[0].trim()))) lines.shift();
+  const title = lines.shift()?.trim() || episode.title;
+  const body = lines.join("\n").trim();
+  return { title, sections: body ? [{ heading: "", body }] : [] };
 }
 
 function BrandAvatar({ compact = false }: { compact?: boolean }) {
@@ -75,7 +68,7 @@ export function AccessFeed({ config }: { config: SupabasePublicConfig | null }) 
   const [search, setSearch] = useState("");
   const [showSearch, setShowSearch] = useState(false);
   const [sort, setSort] = useState<"newest" | "oldest">("oldest");
-  const [showCount, setShowCount] = useState(20);
+  const [showCount, setShowCount] = useState(365);
   const [selectedDay, setSelectedDay] = useState<number | null>(null);
   const [saved, setSaved] = useState<number[]>([]);
   const [imageUrls, setImageUrls] = useState<Record<number, string>>({});
@@ -102,10 +95,10 @@ export function AccessFeed({ config }: { config: SupabasePublicConfig | null }) 
       if (fragment && /^[0-9a-f]{64}$/.test(fragment)) sessionStorage.setItem("pd-member-token", fragment);
     } catch {}
     if (fragment) window.history.replaceState(null, "", window.location.pathname + window.location.search);
-    if (!/^[0-9a-f]{64}$/.test(token)) { setAccess("locked"); return; }
+    const validToken = /^[0-9a-f]{64}$/.test(token);
     if (!config) { setAccess("error"); return; }
     void fetch(config.url + "/functions/v1/member-library", {
-      method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({token}), cache:"no-store",
+      method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify(validToken ? {token} : {preview:true}), cache:"no-store",
     }).then(async response => {
       if (cancelled) return;
       if (response.status === 401 || response.status === 403) {
@@ -114,7 +107,7 @@ export function AccessFeed({ config }: { config: SupabasePublicConfig | null }) 
       }
       if (!response.ok) { setAccess("error"); return; }
       const result = await response.json();
-      if (!Array.isArray(result.episodes) || !result.episodes.length) { setAccess("error"); return; }
+      if (!Array.isArray(result.episodes) || result.episodes.length !== 365 || new Set(result.episodes.map((r: PublicRow) => r.day_number)).size !== 365) { setAccess("error"); return; }
       const rows = result.episodes as PublicRow[];
       setEpisodes(rows.map(row => ({
         day: row.day_number, title: row.title, pillar: normalizePillar(row.pillar),
@@ -132,7 +125,7 @@ export function AccessFeed({ config }: { config: SupabasePublicConfig | null }) 
     const rows = episodes.filter((episode) => (
       (filter === "SEMUA" || episode.pillar === filter)
       && (view !== "saved" || saved.includes(episode.day))
-      && (!needle || String(episode.day) === needle || ("eps " + episode.day).includes(needle)
+      && (!needle || String(episode.day) === needle || ("eps " + String(episode.day).padStart(3, "0")).includes(needle) || ("eps " + episode.day).includes(needle)
         || episode.title.toLowerCase().includes(needle) || readMaterial(episode).title.toLowerCase().includes(needle))
     ));
     return rows.sort((a, b) => sort === "newest" ? b.day - a.day : a.day - b.day);
@@ -141,7 +134,7 @@ export function AccessFeed({ config }: { config: SupabasePublicConfig | null }) 
   const selected = episodes.find((episode) => episode.day === selectedDay) ?? null;
   const selectedIndex = selected ? filtered.findIndex((episode) => episode.day === selected.day) : -1;
 
-  useEffect(() => { setShowCount(20); }, [filter, search, view, sort]);
+  useEffect(() => { setShowCount(365); }, [filter, search, view, sort]);
 
   useEffect(() => {
     if (selectedDay === null) return;
@@ -211,7 +204,7 @@ export function AccessFeed({ config }: { config: SupabasePublicConfig | null }) 
             <div className="ig-stats">
               <span><b>{episodes.length}</b> postingan</span>
               <span><b>4</b> pilar belajar</span>
-              <span><b>Member</b> aktif</span>
+              <span><b>Preview</b> terbuka</span>
             </div>
             <div className="ig-bio">
               <strong>PEBISNIS DIGITAL</strong>
@@ -245,7 +238,7 @@ export function AccessFeed({ config }: { config: SupabasePublicConfig | null }) 
 
           <div className={view === "feed" ? "ig-photo-grid ig-photo-list" : "ig-photo-grid"}>
             {visible.map((episode) => <button className="ig-tile" key={episode.day} onClick={() => showEpisode(episode.day)} aria-label={"Baca materi EPS " + episode.day + ": " + episode.title}>
-              {imageUrls[episode.day] ? <img src={imageUrls[episode.day]} alt={"Ilustrasi EPS " + episode.day} loading="lazy" onError={()=>setImageUrls(current=>{const next={...current};delete next[episode.day];return next;})} /> : <span className="ig-tile-fallback"><small>PEBISNIS.DIGITAL</small><b>{episode.hook || episode.title}</b><em>EPS {String(episode.day).padStart(3, "0")}</em></span>}
+              {imageUrls[episode.day] ? <img src={imageUrls[episode.day]} alt={"Ilustrasi EPS " + episode.day} loading="lazy" onError={()=>setImageUrls(current=>{const next={...current};delete next[episode.day];return next;})} /> : <span className="ig-tile-fallback"><small>PEBISNIS.DIGITAL</small><b>{"Gambar belum berhasil dimuat"}</b><em>EPS {String(episode.day).padStart(3, "0")}</em></span>}
               <span className="ig-tile-shade"><strong><Icon name="heart" size={18} /> EPS {String(episode.day).padStart(3, "0")}</strong><small>Buka materi</small></span>
               <span className="ig-tile-number">{String(episode.day).padStart(3, "0")}</span>
             </button>)}
@@ -265,12 +258,12 @@ export function AccessFeed({ config }: { config: SupabasePublicConfig | null }) 
         {selectedIndex > 0 && <button className="ig-prev" onClick={() => setSelectedDay(filtered[selectedIndex - 1].day)} aria-label="Episode sebelumnya"><Icon name="chevron-left" /></button>}
         <article className="ig-modal" role="dialog" aria-modal="true" aria-label={"Materi EPS " + selected.day}>
           <div className="ig-modal-media">
-            {imageUrls[selected.day] ? <img src={imageUrls[selected.day]} alt={"Gambar EPS " + selected.day} onError={()=>setImageUrls(current=>{const next={...current};delete next[selected.day];return next;})} /> : <span className="ig-modal-placeholder"><span>PEBISNIS.DIGITAL</span><strong>{selected.hook || material.title}</strong><small>EPS {selected.day}</small></span>}
+            {imageUrls[selected.day] ? <img src={imageUrls[selected.day]} alt={"Gambar EPS " + selected.day} onError={()=>setImageUrls(current=>{const next={...current};delete next[selected.day];return next;})} /> : <span className="ig-modal-placeholder"><span>PEBISNIS.DIGITAL</span><strong>{"Gambar belum berhasil dimuat"}</strong><small>EPS {selected.day}</small></span>}
           </div>
           <div className="ig-modal-content">
             <div className="ig-modal-author"><BrandAvatar compact /><div><strong>pebisnis.digital <span className="ig-verified ig-verified-small"><Icon name="check" size={10} /></span></strong><small>EPS {String(selected.day).padStart(3, "0")} · {selected.pillar}</small></div><button onClick={() => void share(selected.day)} aria-label="Bagikan"><Icon name="more" /></button></div>
             <div className="ig-modal-reading"><span className="ig-episode-label">EPISODE {String(selected.day).padStart(3, "0")} / 365 <span>·</span> {selected.pillar}</span><h2>{material.title}</h2>{material.sections.map((section, index) => <section className="ig-section" key={index}>{section.heading && <h3>{section.heading}</h3>}{section.body && <p>{section.body}</p>}</section>)}<div className="ig-reading-signoff">✳ Simpan ilmunya. Praktikkan langkahnya.</div></div>
-            <div className="ig-modal-bottom"><div className="ig-modal-tools"><button onClick={() => toggleSaved(selected.day)} aria-label={saved.includes(selected.day) ? "Hapus simpan" : "Simpan materi"} title="Simpan">{<Icon name={saved.includes(selected.day) ? "bookmark-filled" : "bookmark"} />}</button><button onClick={() => void share(selected.day)} aria-label="Bagikan" title="Bagikan"><Icon name="share" /></button><button onClick={() => { void navigator.clipboard.writeText(material.title + "\n\n" + material.sections.map((section) => section.heading + "\n" + section.body).join("\n\n")).then(() => setToast("Materi disalin")); }} aria-label="Salin materi" title="Salin materi"><Icon name="copy" /></button></div><span>{saved.includes(selected.day) ? "Tersimpan ✓" : "Materi member • Tanpa komentar"}</span></div>
+            <div className="ig-modal-bottom"><div className="ig-modal-tools"><button onClick={() => toggleSaved(selected.day)} aria-label={saved.includes(selected.day) ? "Hapus simpan" : "Simpan materi"} title="Simpan">{<Icon name={saved.includes(selected.day) ? "bookmark-filled" : "bookmark"} />}</button><button onClick={() => void share(selected.day)} aria-label="Bagikan" title="Bagikan"><Icon name="share" /></button><button onClick={() => { void navigator.clipboard.writeText(material.title + "\n\n" + material.sections.map((section) => section.heading + "\n" + section.body).join("\n\n")).then(() => setToast("Materi disalin")); }} aria-label="Salin materi" title="Salin materi"><Icon name="copy" /></button></div><span>{saved.includes(selected.day) ? "Tersimpan ✓" : "Materi lengkap • Tanpa komentar"}</span></div>
           </div>
         </article>
         {selectedIndex >= 0 && selectedIndex < filtered.length - 1 && <button className="ig-next" onClick={() => setSelectedDay(filtered[selectedIndex + 1].day)} aria-label="Episode selanjutnya"><Icon name="chevron-right" /></button>}
