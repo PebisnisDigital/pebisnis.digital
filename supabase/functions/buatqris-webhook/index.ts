@@ -60,7 +60,7 @@ async function signBody(secret: string, body: string): Promise<string> {
   return `sha256=${toHex(await crypto.subtle.sign("HMAC", key, encoder.encode(body)))}`;
 }
 
-Deno.serve(async (request: Request) => {
+export async function handleBuatQrisWebhook(request: Request): Promise<Response> {
   if (request.method !== "POST") return jsonResponse({ error: "METHOD_NOT_ALLOWED" }, 405, { allow: "POST" });
   if (!supabase) return jsonResponse({ error: "SERVICE_NOT_CONFIGURED" }, 503);
 
@@ -132,4 +132,5 @@ Deno.serve(async (request: Request) => {
     if (settlement.error) return jsonResponse({error:"PRO_SETTLEMENT_RETRY"},503);
   }
   return jsonResponse({ received: true, result: data });
-});
+}
+if (import.meta.main) Deno.serve(handleBuatQrisWebhook);
