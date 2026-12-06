@@ -1695,6 +1695,7 @@ async function processPdCheckout(token:string,chatId:number,userId:string,delive
     throw new Error("PD_ORDER_CREATE_FAILED");
   }
   const data=result.data;
+  if(data?.status==="LEGACY_ENTITLEMENT_REVIEW") {await sendReservedText(token,chatId,deliveryId,"Kamu sudah pernah membeli akses materi. Ketik AKSES untuk membukanya. Hubungi admin terkait status PRO; tidak perlu bayar ulang sekarang.");return;}
   if(data?.status==="ALREADY_PRO") {await sendReservedText(token,chatId,deliveryId,"Kamu sudah PRO. Ketik AKSES untuk membuka seluruh materi.");return;}
   if(data?.status!=="PENDING_PAYMENT"||!data.order_id) {
     await sendReservedText(token,chatId,deliveryId,"Ada transaksi sebelumnya yang perlu diperiksa admin. Jangan melakukan pembayaran kedua.");return;
@@ -1772,12 +1773,18 @@ async function processTelegramUpdate(job: Record<string, unknown>, controls: Eme
   const callbackAction = callback?.data ?? null;
   const proofUploadOrderId = paymentProofUploadOrderId(callbackAction);
   const checkoutRequested = buy || callbackAction === "checkout:create";
-  const pdAffiliateRequested = pdProRuntime && /^\/?affiliate(?:@[A-Za-z0-9_]+)?$/i.test(update.message?.text?.trim() ?? "");
-  const pdProRequested = pdProRuntime && /^\/?pro(?:@[A-Za-z0-9_]+)?$/i.test(update.message?.text?.trim() ?? "");
+  let pdWorkspaceEnabled = false;
+  if(pdProRuntime) {
+    const scope=await supabase.from("pd_pro_settings").select("workspace_id").eq("workspace_id",workspaceId).maybeSingle();
+    if(scope.error)throw new Error("PD_WORKSPACE_LOOKUP_FAILED");
+    pdWorkspaceEnabled=Boolean(scope.data);
+  }
+  const pdAffiliateRequested = pdWorkspaceEnabled && /^\/?affiliate(?:@[A-Za-z0-9_]+)?$/i.test(update.message?.text?.trim() ?? "");
+  const pdProRequested = pdWorkspaceEnabled && /^\/?pro(?:@[A-Za-z0-9_]+)?$/i.test(update.message?.text?.trim() ?? "");
   if (!pdAffiliateRequested && !pdProRequested && !libraryRequested && !start.isStart && !subscribe && !checkoutRequested && !proofCandidate && !proofUploadOrderId && callbackAction !== "onboarding:check" && callbackAction !== "broadcast:unsubscribe") return;
 
   const userId = await registerUser(workspaceId, identity, chat.id);
-  if(pdProRuntime) {
+  if(pdWorkspaceEnabled) {
     const rawCode=start.parameter?.match(/^ref_([0-9a-f]{32})$/i)?.[1]?.toLowerCase()??null;
     const reg=await supabase.rpc("pd_register_member",{p_user_id:userId,p_referral_code:rawCode});
     if(reg.error) {
@@ -1811,7 +1818,7 @@ async function processTelegramUpdate(job: Record<string, unknown>, controls: Eme
   }
 
   if (libraryRequested) {
-    if(pdProRuntime) {
+    if(pdWorkspaceEnabled) {
       const {data:pro,error:proError}=await supabase.from("pd_pro_order")
         .select("order_id").eq("workspace_id",workspaceId).eq("buyer_id",userId).eq("outcome","ACTIVATED").order("settled_at",{ascending:false}).limit(1);
       if(proError)throw new Error("PD_LIBRARY_ORDER_READ_FAILED");
@@ -1862,7 +1869,7 @@ async function processTelegramUpdate(job: Record<string, unknown>, controls: Eme
   }
 
   if (checkoutRequested) {
-    if(pdProRuntime) {
+    if(pdWorkspaceEnabled) {
       const pending=await supabase.from("purchase_orders").select("id")
         .eq("user_id",userId).eq("workspace_id",workspaceId).eq("product_label",pdOrderLabel)
         .in("status",["PENDING_PAYMENT","PENDING_VERIFICATION"]).limit(1);
@@ -2208,6 +2215,7 @@ async function processPurchaseAccess(job: Record<string, unknown>) {
     text: renderPersonalizedText(notificationSettings.paid_order_text.trim(), identity, order),
   };
   const libraryUrl = await issueMemberLibraryUrl(order.id);
+  if(order.product_label===pdOrderLabel&&!libraryUrl)throw new Error("PD_LIBRARY_ACCESS_NOT_READY");
   if (libraryUrl) {
     body.text = String(body.text) + "\n\n365 materi langsung terbuka. Link pribadi berlaku 30 hari. Ketik AKSES di bot untuk meminta link baru.";
     body.reply_markup = { inline_keyboard: [[{ text: "Buka 365 Materi", url: libraryUrl }]] };
