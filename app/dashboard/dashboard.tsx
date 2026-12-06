@@ -3618,6 +3618,7 @@ export function Dashboard({ config }: { config: SupabasePublicConfig }) {
             ) : null}
           </Fragment>
         ))}
+        {profile.role === "SUPER_ADMIN" && <a className="app-nav-primary" href="/dashboard/pro"><span aria-hidden="true">★</span><em>PRO &amp; Affiliate</em></a>}
       </nav>
       <section className={`app-page-title ${activeWorkspace === "home" ? "home-page-title" : "workspace-page-title"}`}><div><p>ADMIN PEBISNIS DIGITAL TELEGRAM</p><h1>{workspaceLabels[activeWorkspace].title}</h1><span>{workspaceLabels[activeWorkspace].subtitle}</span></div><i className={systemReady ? "ready" : "attention"}>{systemReady ? "● Sistem normal" : "● Perlu diperiksa"}</i></section>
 
