@@ -80,6 +80,7 @@ begin
  elsif p_action='REFUND_REVIEW' then
   -- Owner attests that a refund/dispute was verified externally; freeze pending payouts.
   if nullif(btrim(p_ref),'') is null then raise exception 'REFUND_REFERENCE_REQUIRED'; end if;
+  if m.outcome is null or m.refunded_at is not null or o.status is distinct from 'PAID' then raise exception 'REFUND_NOT_RECORDABLE'; end if;
   update public.pd_payout set status='REVIEW' where order_id=p_order and status in ('REQUESTED','APPROVED','REJECTED');
   update public.pd_commission set status='VOID' where order_id=p_order and status in ('PENDING','AVAILABLE');
   -- Paid commissions remain historical; any recovery is manual. No automatic money movement.
