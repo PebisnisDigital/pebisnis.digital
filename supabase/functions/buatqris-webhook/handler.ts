@@ -18,7 +18,7 @@ function getServerKey(): string | null {
 
 const serverKey = getServerKey();
 const supabase = supabaseUrl && serverKey
-  ? createClient(supabaseUrl, serverKey, { auth: { persistSession: false } })
+  ? createClient(supabaseUrl, serverKey, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } })
   : null;
 
 type BuatQrisConfig = { enabled?: boolean; signing_secret?: string };
