@@ -38,3 +38,13 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
+  edge:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.6.0
+      - name: Typecheck Edge Functions without credentials
+        run: |
+          deno check supabase/functions/job-worker/index.ts supabase/functions/buatqris-webhook/index.ts supabase/functions/member-library/index.ts supabase/functions/pd-admin/index.ts supabase/functions/pd-growth-agent/index.ts supabase/functions/pd-office-webhook/index.ts
