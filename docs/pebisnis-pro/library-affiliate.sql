@@ -1,5 +1,7 @@
 -- Stage after foundation.sql and membership-engine.sql. Never run on production before integration tests.
 begin;
+-- Claim before calling the remote payment provider; unknown outcomes require reconciliation.
+alter table public.pd_pro_order add column gateway_claimed_at timestamptz;
 -- Existing buyers keep their previous entitlement. New PRO orders need successful settlement.
 create function public.pd_library_order_allowed(p_order_id uuid)
 returns boolean language sql stable security invoker set search_path='' as $$
