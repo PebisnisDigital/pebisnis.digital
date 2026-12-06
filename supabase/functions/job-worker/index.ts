@@ -596,7 +596,7 @@ async function telegramSendPhotoBytes(
   form.set("caption", body.caption);
   if (body.parse_mode) form.set("parse_mode", body.parse_mode);
   form.set("reply_markup", JSON.stringify(body.reply_markup));
-  form.set("photo", new Blob([photo], { type: "image/png" }), "qris-pebisnis-digital-telegram.png");
+  form.set("photo", new Blob([new Uint8Array(photo)], { type: "image/png" }), "qris-pebisnis-digital-telegram.png");
 
   let response: Response;
   try {
@@ -1514,7 +1514,7 @@ async function processCommentUpdate(
     return true;
   } catch (error) {
     const telegramError = error instanceof TelegramApiError ? error : null;
-    if (telegramError?.code === 403 || /blocked|chat not found/i.test(telegramError?.description ?? "")) {
+    if (telegramError && (telegramError.code === 403 || /blocked|chat not found/i.test(telegramError.description ?? ""))) {
       await supabase.rpc("set_telegram_contact_status", { p_user_id: user.id, p_contact_status: telegramError.code === 403 ? "BLOCKED" : "CHAT_NOT_FOUND" });
       const reply = await sendCommentReply(runtime.bot_token, discussionChatId, message.message_id, rule.start_required_reply, runtime.bot_username, botNotifications.open_bot_button_text);
       await supabase.from("comment_claims").update({ status: "BLOCKED", public_reply_message_id: reply.message_id, failure_code: `TELEGRAM_${telegramError.code}` }).eq("id", claim.id);
@@ -2150,7 +2150,7 @@ async function processBroadcastRecipient(job: Record<string, unknown>) {
     await refreshBroadcastCampaign(recipient.campaign_id);
   } catch (error) {
     const telegramError = error instanceof TelegramApiError ? error : null;
-    if (telegramError?.code === 403 || /blocked|chat not found/i.test(telegramError?.description ?? "")) {
+    if (telegramError && (telegramError.code === 403 || /blocked|chat not found/i.test(telegramError.description ?? ""))) {
       await supabase.rpc("set_telegram_contact_status", { p_user_id: recipient.user_id, p_contact_status: telegramError.code === 403 ? "BLOCKED" : "CHAT_NOT_FOUND" });
       await supabase.from("broadcast_recipients").update({ status: "BLOCKED", failure_code: `TELEGRAM_${telegramError.code}`, updated_at: new Date().toISOString() }).eq("id", recipient.id);
       await refreshBroadcastCampaign(recipient.campaign_id);
@@ -2262,7 +2262,7 @@ async function processFollowUpStep(job: Record<string, unknown>) {
     if (queued.error && queued.error.code !== "23505") throw new OutcomeUnknownError("FOLLOW_UP_SENT_BUT_NEXT_JOB_SAVE_FAILED");
   } catch (error) {
     const telegramError = error instanceof TelegramApiError ? error : null;
-    if (telegramError?.code === 403 || /blocked|chat not found/i.test(telegramError?.description ?? "")) {
+    if (telegramError && (telegramError.code === 403 || /blocked|chat not found/i.test(telegramError.description ?? ""))) {
       await supabase.rpc("set_telegram_contact_status", { p_user_id: enrollment.user_id, p_contact_status: telegramError.code === 403 ? "BLOCKED" : "CHAT_NOT_FOUND" });
       await supabase.from("follow_up_enrollments").update({ status: "BLOCKED", failure_code: `TELEGRAM_${telegramError.code}` }).eq("id", enrollment.id);
       return;
@@ -2331,7 +2331,7 @@ async function processPurchaseAccess(job: Record<string, unknown>) {
     if (saved.error) throw new OutcomeUnknownError("PURCHASE_ACCESS_SENT_BUT_SAVE_FAILED");
   } catch (error) {
     const telegramError = error instanceof TelegramApiError ? error : null;
-    if (telegramError?.code === 403 || /blocked|chat not found/i.test(telegramError?.description ?? "")) {
+    if (telegramError && (telegramError.code === 403 || /blocked|chat not found/i.test(telegramError.description ?? ""))) {
       await supabase.rpc("set_telegram_contact_status", { p_user_id: order.user_id, p_contact_status: telegramError.code === 403 ? "BLOCKED" : "CHAT_NOT_FOUND" });
       await supabase.from("purchase_orders").update({ access_delivery_status: "BLOCKED", access_failure_code: `TELEGRAM_${telegramError.code}` }).eq("id", order.id);
       return;
@@ -2380,7 +2380,7 @@ async function processPaymentProofRejection(job: Record<string, unknown>) {
     if (saved.error) throw new OutcomeUnknownError("PAYMENT_PROOF_NOTICE_SENT_BUT_SAVE_FAILED");
   } catch (sendError) {
     const telegramError = sendError instanceof TelegramApiError ? sendError : null;
-    if (telegramError?.code === 403 || /blocked|chat not found/i.test(telegramError?.description ?? "")) {
+    if (telegramError && (telegramError.code === 403 || /blocked|chat not found/i.test(telegramError.description ?? ""))) {
       await supabase.rpc("set_telegram_contact_status", { p_user_id: order.user_id, p_contact_status: telegramError.code === 403 ? "BLOCKED" : "CHAT_NOT_FOUND" });
       await supabase.from("payment_proofs").update({ review_notice_status: "BLOCKED", review_notice_failure_code: `TELEGRAM_${telegramError.code}` }).eq("id", proof.id);
       return;
@@ -2452,7 +2452,7 @@ async function processPurchaseOrderExpiry(job: Record<string, unknown>) {
     if (saved.error) throw new OutcomeUnknownError("ORDER_EXPIRY_NOTICE_SENT_BUT_SAVE_FAILED");
   } catch (error) {
     const telegramError = error instanceof TelegramApiError ? error : null;
-    if (telegramError?.code === 403 || /blocked|chat not found/i.test(telegramError?.description ?? "")) {
+    if (telegramError && (telegramError.code === 403 || /blocked|chat not found/i.test(telegramError.description ?? ""))) {
       await supabase.rpc("set_telegram_contact_status", {
         p_user_id: order.user_id,
         p_contact_status: telegramError?.code === 403 ? "BLOCKED" : "CHAT_NOT_FOUND",
@@ -2639,7 +2639,7 @@ async function processCommentClaimExpiry(job: Record<string, unknown>) {
     if (completed.error) throw new Error("COMMENT_EXPIRY_COMPLETE_SAVE_FAILED");
   } catch (error) {
     const telegramError = error instanceof TelegramApiError ? error : null;
-    if (telegramError?.code === 403 || /blocked|chat not found/i.test(telegramError?.description ?? "")) {
+    if (telegramError && (telegramError.code === 403 || /blocked|chat not found/i.test(telegramError.description ?? ""))) {
       await supabase.rpc("set_telegram_contact_status", {
         p_user_id: claim.user_id,
         p_contact_status: telegramError?.code === 403 ? "BLOCKED" : "CHAT_NOT_FOUND",
@@ -2694,7 +2694,7 @@ async function processCustomerOrderStatusNotification(job: Record<string, unknow
     if (saved.error) throw new OutcomeUnknownError("CUSTOMER_ORDER_NOTIFICATION_SENT_BUT_SAVE_FAILED");
   } catch (error) {
     const telegramError = error instanceof TelegramApiError ? error : null;
-    if (telegramError?.code === 403 || /blocked|chat not found/i.test(telegramError?.description ?? "")) {
+    if (telegramError && (telegramError.code === 403 || /blocked|chat not found/i.test(telegramError.description ?? ""))) {
       await supabase.rpc("set_telegram_contact_status", { p_user_id: order.user_id, p_contact_status: telegramError.code === 403 ? "BLOCKED" : "CHAT_NOT_FOUND" });
       await supabase.from("customer_order_notification_deliveries").update({ status: "BLOCKED", failure_code: `TELEGRAM_${telegramError.code}` }).eq("id", delivery.id);
       return;
@@ -2792,7 +2792,7 @@ async function processAdminNotification(job: Record<string, unknown>) {
     if (saved.error) throw new OutcomeUnknownError("ADMIN_NOTIFICATION_SENT_BUT_SAVE_FAILED");
   } catch (error) {
     const telegramError = error instanceof TelegramApiError ? error : null;
-    if (telegramError?.code === 403 || /blocked|chat not found/i.test(telegramError?.description ?? "")) {
+    if (telegramError && (telegramError.code === 403 || /blocked|chat not found/i.test(telegramError.description ?? ""))) {
       await supabase.from("admin_notification_deliveries").update({ status: "BLOCKED", failure_code: `TELEGRAM_${telegramError?.code ?? 0}` }).eq("id", delivery.id);
       return;
     }
