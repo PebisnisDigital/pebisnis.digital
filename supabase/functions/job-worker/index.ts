@@ -1,3 +1,4 @@
+import { requestMentor } from "../_shared/pd-mentor.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.112.2";
 import {
   Drawables,
@@ -1731,6 +1732,53 @@ async function processPdCheckout(token:string,chatId:number,userId:string,delive
     "\nSetelah pembayaran terverifikasi, ketik AKSES.");
 }
 
+async function processPdMentor(token:string,chatId:number,userId:string,deliveryId:string,requestKey:string,command:string,value:string) {
+  if(command==="profil"||command==="progres"||command==="resetmentor"){
+    const field=command==="profil"?"GOAL":command==="progres"?"PROGRESS":"RESET";
+    if(field!=="RESET"&&!value.trim()) {
+      await sendReservedText(token,chatId,deliveryId,field==="GOAL"?"Ketik /profil tujuan bisnismu. Contoh: /profil belajar jualan affiliate.":"Ketik /progres apa yang sudah kamu kerjakan.");return;
+    }
+    const result=await supabase.rpc("pd_mentor_note",{p_user:userId,p_field:field,p_value:value.slice(0,field==="GOAL"?500:1000)});
+    if(result.error||!result.data)throw Error("PD_MENTOR_NOTE_FAILED");
+    await sendReservedText(token,chatId,deliveryId,field==="RESET"?"Catatan profil dan isi konsultasi pada sistem mentor sudah dibersihkan.":"Catatan bisnismu tersimpan.");return;
+  }
+  if(command==="mentor"&&!value.trim()){
+    await sendReservedText(token,chatId,deliveryId,"MENTOR BISNIS AI\nKetik /mentor pertanyaanmu, /misi untuk ide praktik, /profil untuk tujuan bisnis, /progres untuk catatan perkembangan, atau /resetmentor untuk menghapus catatan. Konsultasi khusus PRO dengan kuota aktif. Jangan kirim kata sandi, data rekening, atau informasi sensitif.");return;
+  }
+  if(!Deno.env.get("PD_HERMES_BRIDGE_URL")||!Deno.env.get("PD_HERMES_BRIDGE_TOKEN")){
+    await sendReservedText(token,chatId,deliveryId,"Mentor AI belum tersedia. Silakan gunakan materi harian dulu.");return;
+  }
+  const kind=command==="misi"?"MISSION":"QUESTION";
+  const question=(kind==="MISSION"?"Buat satu misi praktik bisnis yang sesuai progres saya hari ini. "+value:value).trim().slice(0,1000);
+  const r=await supabase.rpc("pd_mentor_reserve",{p_user:userId,p_key:requestKey,p_kind:kind,p_question:question});
+  if(r.error||!r.data)throw Error("PD_MENTOR_RESERVATION_FAILED");
+  const row=r.data;
+  if(row.status==="DONE"&&typeof row.answer==="string"){
+    await sendReservedText(token,chatId,deliveryId,escapeTelegramHtml(row.answer));return;
+  }
+  if(row.status!=="RESERVED"){
+    const message=row.status==="NO_ENTITLEMENT"?"Konsultasi AI khusus PRO dengan masa mentor aktif.":row.status==="LIMIT_REACHED"?"Kuota konsultasi hari ini habis. Kuota diperbarui pukul 00.00 WIB.":row.status==="DISABLED"?"Mentor belum diaktifkan.":"Konsultasi ini sedang diproses atau perlu diperiksa.";
+    await sendReservedText(token,chatId,deliveryId,message);return;
+  }
+  let answer:string;
+  try{
+    const [profile,history,lessons]=await Promise.all([
+      supabase.from("pd_mentor_profile").select("goal,progress").eq("user_id",userId).maybeSingle(),
+      supabase.from("pd_mentor_request").select("question,answer").eq("user_id",userId).eq("status","DONE").not("answer","is",null).order("created_at",{ascending:false}).limit(3),
+      supabase.rpc("pd_mentor_lessons",{p_user:userId,p_query:question})
+    ]);
+    if(profile.error||history.error||lessons.error)throw Error("PD_MENTOR_CONTEXT_FAILED");
+    answer=await requestMentor({id:row.id,kind,question,context:{goal:profile.data?.goal??"",progress:profile.data?.progress??"",history:history.data??[],lessons:lessons.data??[]}});
+  }catch{
+    await supabase.from("pd_mentor_request").update({status:"FAILED",completed_at:new Date().toISOString()}).eq("id",row.id).eq("user_id",userId).eq("status","PROCESSING");
+    await sendReservedText(token,chatId,deliveryId,"Mentor sedang tidak tersedia. Permintaan ini tercatat; hubungi admin jika kuota perlu diperiksa.");return;
+  }
+  const saved=await supabase.from("pd_mentor_request").update({status:"DONE",answer,completed_at:new Date().toISOString()}).eq("id",row.id).eq("user_id",userId).eq("status","PROCESSING").select("id").maybeSingle();
+  if(saved.error)throw Error("PD_MENTOR_SAVE_FAILED");
+  if(!saved.data){await sendReservedText(token,chatId,deliveryId,"Konsultasi tidak dilanjutkan.");return;}
+  await sendReservedText(token,chatId,deliveryId,escapeTelegramHtml(answer)+"\n\nSisa kuota hari ini: "+row.remaining);
+}
+
 async function processTelegramUpdate(job: Record<string, unknown>, controls: EmergencyControls) {
   const updateRowId = String(job.entity_id ?? "");
   const { data: row, error } = await supabase.from("telegram_updates")
@@ -1780,10 +1828,11 @@ async function processTelegramUpdate(job: Record<string, unknown>, controls: Eme
     pdWorkspaceEnabled=Boolean(scope.data);
   }
   const pdAffiliateRequested = pdWorkspaceEnabled && /^\/?affiliate(?:@[A-Za-z0-9_]+)?$/i.test(update.message?.text?.trim() ?? "");
+  const pdMentorCommand = pdWorkspaceEnabled && Deno.env.get("PD_MENTOR_RUNTIME")==="true" ? (update.message?.text?.trim().match(/^\/(mentor|misi|profil|progres|resetmentor)(?:@[A-Za-z0-9_]+)?(?:\s+([\s\S]*))?$/i)??null) : null;
   const pdPayoutOrder = pdWorkspaceEnabled ? (update.message?.text?.trim().match(/^\/cairkan(?:@[A-Za-z0-9_]+)?\s+([0-9a-f-]{36})$/i)?.[1] ?? null) : null;
   const pdPayoutList = pdWorkspaceEnabled && /^\/cairkan(?:@[A-Za-z0-9_]+)?$/i.test(update.message?.text?.trim() ?? "");
   const pdProRequested = pdWorkspaceEnabled && /^\/?pro(?:@[A-Za-z0-9_]+)?$/i.test(update.message?.text?.trim() ?? "");
-  if (!pdPayoutList && !pdPayoutOrder && !pdAffiliateRequested && !pdProRequested && !libraryRequested && !start.isStart && !subscribe && !checkoutRequested && !proofCandidate && !proofUploadOrderId && callbackAction !== "onboarding:check" && callbackAction !== "broadcast:unsubscribe") return;
+  if (!pdMentorCommand && !pdPayoutList && !pdPayoutOrder && !pdAffiliateRequested && !pdProRequested && !libraryRequested && !start.isStart && !subscribe && !checkoutRequested && !proofCandidate && !proofUploadOrderId && callbackAction !== "onboarding:check" && callbackAction !== "broadcast:unsubscribe") return;
 
   const userId = await registerUser(workspaceId, identity, chat.id);
   if(pdWorkspaceEnabled) {
@@ -1796,7 +1845,7 @@ async function processTelegramUpdate(job: Record<string, unknown>, controls: Eme
       } else throw new Error("PD_MEMBER_REGISTER_FAILED");
     }
   }
-  const responseKey = pdPayoutOrder ? "command:pd-payout:"+pdPayoutOrder : pdPayoutList ? "command:pd-payout-list" : pdAffiliateRequested ? "command:pd-affiliate" : pdProRequested ? "command:pd-pro" : libraryRequested ? "command:member-library" : start.isStart
+  const responseKey = pdMentorCommand ? "command:pd-mentor:"+pdMentorCommand[1].toLowerCase() : pdPayoutOrder ? "command:pd-payout:"+pdPayoutOrder : pdPayoutList ? "command:pd-payout-list" : pdAffiliateRequested ? "command:pd-affiliate" : pdProRequested ? "command:pd-pro" : libraryRequested ? "command:member-library" : start.isStart
     ? `start:${start.parameter ?? "home"}`
     : subscribe
       ? "command:subscribe"
@@ -1813,6 +1862,9 @@ async function processTelegramUpdate(job: Record<string, unknown>, controls: Eme
   if (callback?.id) await telegramCall<true>(token, "answerCallbackQuery", { callback_query_id: callback.id });
   if (!delivery.shouldSend) return;
 
+  if(pdMentorCommand) {
+    await processPdMentor(token,chat.id,userId,delivery.id,updateRowId,pdMentorCommand[1].toLowerCase(),pdMentorCommand[2]??"");return;
+  }
   if(pdPayoutOrder) {
     const r=await supabase.rpc("pd_request_payout",{p_user_id:userId,p_order_id:pdPayoutOrder});
     if(r.error){await sendReservedText(token,chat.id,delivery.id,"Komisi belum tersedia atau order tidak valid.");return;}
