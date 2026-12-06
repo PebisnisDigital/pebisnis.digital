@@ -100,16 +100,16 @@ revoke all on function public.pd_owner_action(uuid,uuid,text,uuid,text) from pub
 grant execute on function public.pd_owner_action(uuid,uuid,text,uuid,text) to service_role;
 -- A refunded order can never regain library access when a member later repurchases.
 create or replace function public.pd_library_order_allowed(p_order_id uuid)
-returns boolean language sql stable security invoker set search_path='' as $
+returns boolean language sql stable security invoker set search_path='' as $$
  select exists(select 1 from public.purchase_orders o
  where o.id=p_order_id and o.status='PAID' and not o.is_test and not coalesce(o.gateway_is_test,false)
  and ((o.product_label='PEBISNIS DIGITAL TELEGRAM' and not exists(select 1 from public.pd_pro_order x where x.order_id=o.id))
  or exists(select 1 from public.pd_pro_order x join public.pd_membership m on m.user_id=x.buyer_id and m.workspace_id=x.workspace_id
  where x.order_id=o.id and x.buyer_id=o.user_id and x.workspace_id=o.workspace_id and x.outcome='ACTIVATED' and x.refunded_at is null and m.tier='PRO')));
-$;
+$$;
 -- Owner settings changes are audited; no automatic checkout enable.
 create function public.pd_owner_settings(p_actor uuid,p_workspace uuid,p_price bigint,p_free integer,p_pro integer,p_mentor integer,p_hold integer)
-returns void language plpgsql security invoker set search_path='' as $
+returns void language plpgsql security invoker set search_path='' as $$
 declare s public.pd_pro_settings;
 begin
  if not exists(select 1 from public.workspace_members where workspace_id=p_workspace and auth_user_id=p_actor and role='OWNER' and status='ACTIVE') then raise exception 'OWNER_REQUIRED'; end if;
@@ -118,7 +118,7 @@ begin
  if not found then raise exception 'WORKSPACE_NOT_CONFIGURED'; end if;
  update public.pd_pro_settings set price_idr=p_price,free_rate=p_free,pro_rate=p_pro,mentor_days=p_mentor,payout_hold_days=p_hold,updated_at=now() where workspace_id=p_workspace;
  insert into public.pd_finance_audit(workspace_id,actor_id,action,details) values(p_workspace,p_actor,'SETTINGS',jsonb_build_object('previous',to_jsonb(s),'price_idr',p_price,'free_rate',p_free,'pro_rate',p_pro,'mentor_days',p_mentor,'payout_hold_days',p_hold));
-end $;
+end $$;
 revoke all on function public.pd_owner_settings(uuid,uuid,bigint,integer,integer,integer,integer) from public,anon,authenticated;
 grant execute on function public.pd_owner_settings(uuid,uuid,bigint,integer,integer,integer,integer) to service_role;
 commit;
