@@ -47,4 +47,4 @@ jobs:
           deno-version: v2.6.0
       - name: Typecheck Edge Functions without credentials
         run: |
-          deno check supabase/functions/job-worker/index.ts supabase/functions/buatqris-webhook/index.ts supabase/functions/member-library/index.ts supabase/functions/pd-admin/index.ts supabase/functions/pd-growth-agent/index.ts supabase/functions/pd-office-webhook/index.ts
+          deno check --node-modules-dir=auto supabase/functions/job-worker/index.ts supabase/functions/buatqris-webhook/index.ts supabase/functions/member-library/index.ts supabase/functions/pd-admin/index.ts supabase/functions/pd-growth-agent/index.ts supabase/functions/pd-office-webhook/index.ts
