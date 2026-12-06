@@ -23,6 +23,16 @@ Deno.serve(async req=>{
   if(owner.error||!owner.data)return out({error:"OWNER_REQUIRED"},403);
   const raw=await req.text();if(raw.length>8000)return out({error:"BAD_REQUEST"},400);
   const body=JSON.parse(raw);
+  if(body.action==="closing_overview"){
+   if(Deno.env.get("PD_CLOSING_RUNTIME")!=="true")return out({error:"CLOSING_NOT_ENABLED"},503);
+   const days=body.days===7?7:body.days===30?30:1;
+   const today=new Date().toLocaleDateString("en-CA",{timeZone:"Asia/Jakarta"});
+   const start=Date.parse(today+"T00:00:00+07:00");
+   if(!Number.isFinite(start))return out({error:"DATE_UNAVAILABLE"},503);
+   const from=new Date(start-(days-1)*86400000).toISOString(),to=new Date(start+86400000).toISOString();
+   const r=await db.rpc("pd_closing_overview",{p_workspace:id,p_from:from,p_to:to});
+   return r.error?out({error:"CLOSING_DATA_UNAVAILABLE"},503):out({days,from,to,...r.data});
+  }
   if(typeof body.action==="string"&&body.action.startsWith("growth_")){
    if(Deno.env.get("PD_GROWTH_RUNTIME")!=="true")return out({error:"GROWTH_NOT_ENABLED"},503);
    const day=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Jakarta",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
