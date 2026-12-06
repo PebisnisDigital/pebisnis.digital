@@ -97,8 +97,9 @@ export function AccessFeed({ config }: { config: SupabasePublicConfig | null }) 
     if (fragment) window.history.replaceState(null, "", window.location.pathname + window.location.search);
     const validToken = /^[0-9a-f]{64}$/.test(token);
     if (!config) { setAccess("error"); return; }
+    if (!validToken) { setAccess("locked"); return; }
     void fetch(config.url + "/functions/v1/member-library", {
-      method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify(validToken ? {token} : {preview:true}), cache:"no-store",
+      method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({token}), cache:"no-store",
     }).then(async response => {
       if (cancelled) return;
       if (response.status === 401 || response.status === 403) {
