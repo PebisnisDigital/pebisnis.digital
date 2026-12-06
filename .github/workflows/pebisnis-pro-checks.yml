@@ -38,6 +38,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
+      - name: Test Hermes role runner without AI credentials
+        run: node --test tests/pro-hermes-runner.test.mjs
   edge:
     runs-on: ubuntu-latest
     steps:
