@@ -1,3 +1,4 @@
+/// <reference lib="deno.ns" />
 // Entire test stays on loopback. No production credentials or payment network.
 import {createHmac} from "node:crypto";
 import assert from "node:assert/strict";
