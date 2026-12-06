@@ -24,7 +24,7 @@ Deno.test("signed QRIS PRO webhook rejects invalid events and routes verified ev
   Deno.env.set("SUPABASE_SERVICE_ROLE_KEY","fixture-key-not-a-real-secret");
   Deno.env.delete("SUPABASE_SECRET_KEYS");
   Deno.env.set("PD_PRO_RUNTIME","true");
-  const {handleBuatQrisWebhook}=await import("../supabase/functions/buatqris-webhook/index.ts");
+  const {handleBuatQrisWebhook}=await import("../supabase/functions/buatqris-webhook/handler.ts");
   const event={event:"payment.success",transaction_id:"fixture-transaction",status:"success",amount:99000,is_test:false,paid_at:"2026-12-06T12:00:00Z"};
   async function call(body:unknown,valid=true){
    const raw=JSON.stringify(body),sig="sha256="+createHmac("sha256",secret).update(raw).digest("hex");
