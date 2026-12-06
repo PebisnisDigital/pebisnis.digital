@@ -34,7 +34,7 @@ export default function ProAdmin({config}:{config:SupabasePublicConfig}){
  }
  async function save(){if(!settings)return;setBusy(true);try{await call({action:"settings",...settings});await load();setMessage("Pengaturan tersimpan.");}catch(e){setMessage(e instanceof Error?e.message:"Gagal menyimpan");}finally{setBusy(false);}}
  const fields:[keyof Omit<Settings,"enabled">,string][]=[["price_idr","Harga PRO (Rp)"],["free_rate","Komisi FREE (%)"],["pro_rate","Komisi PRO (%)"],["mentor_days","Durasi mentor (hari)"],["payout_hold_days","Masa tahan komisi (hari)"]];
- return <main className={styles.shell}><header className={styles.header}><div><a href="/dashboard">← Admin utama</a> · <a href="/dashboard/pro/growth">Growth Command Center</a><h1>PEBISNIS.DIGITAL PRO</h1><p>Membership, komisi, dan pencairan</p></div><button disabled={busy} onClick={load}>Muat ulang</button></header>
+ return <main className={styles.shell}><header className={styles.header}><div><a href="/dashboard">← Admin utama</a> · <a href="/dashboard/pro/growth">Growth Command Center</a> · <a href="/dashboard/pro/closing">Closing Engine</a><h1>PEBISNIS.DIGITAL PRO</h1><p>Membership, komisi, dan pencairan</p></div><button disabled={busy} onClick={load}>Muat ulang</button></header>
  {message&&<p role="status" className={styles.notice}>{message}</p>}
  {!data||!settings?<section className={styles.panel}>{busy?"Memuat…":"Data belum tersedia. Pastikan backend PRO aktif dan akun OWNER."} <a href="/login">Login</a></section>:<>
  <div className={styles.stats}>{[["Member FREE",data.counts.free],["Member PRO",data.counts.pro],["Total referral",data.counts.referrals]].map(([label,value])=><section key={label} className={styles.panel}><small>{label}</small><h2>{value}</h2></section>)}</div>
