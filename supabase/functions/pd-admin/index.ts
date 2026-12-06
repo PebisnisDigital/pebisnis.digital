@@ -23,6 +23,45 @@ Deno.serve(async req=>{
   if(owner.error||!owner.data)return out({error:"OWNER_REQUIRED"},403);
   const raw=await req.text();if(raw.length>8000)return out({error:"BAD_REQUEST"},400);
   const body=JSON.parse(raw);
+  if(typeof body.action==="string"&&body.action.startsWith("growth_")){
+   if(Deno.env.get("PD_GROWTH_RUNTIME")!=="true")return out({error:"GROWTH_NOT_ENABLED"},503);
+   const day=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Jakarta",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+   if(body.action==="growth_overview"){
+    const [s,t,c,joins,referrals,campaignJoins,orders]=await Promise.all([
+      db.from("pd_growth_settings").select("*").eq("workspace_id",id).single(),
+      db.from("pd_growth_task").select("id,business_day,agent,brief,status,result,leased_at").eq("workspace_id",id).eq("business_day",day).order("created_at",{ascending:true}),
+      db.from("pd_growth_campaign").select("id,code,title,channel,active").eq("workspace_id",id).order("created_at",{ascending:false}).limit(50),
+      db.from("pd_membership").select("user_id",{count:"exact",head:true}).eq("workspace_id",id).gte("created_at",day+"T00:00:00+07:00").lt("created_at",new Date(Date.parse(day+"T00:00:00+07:00")+86400000).toISOString()),
+      db.from("pd_referral").select("referred_user_id",{count:"exact",head:true}).eq("workspace_id",id).gte("created_at",day+"T00:00:00+07:00").lt("created_at",new Date(Date.parse(day+"T00:00:00+07:00")+86400000).toISOString()),
+      db.from("pd_growth_attribution").select("user_id",{count:"exact",head:true}).eq("workspace_id",id).gte("created_at",day+"T00:00:00+07:00").lt("created_at",new Date(Date.parse(day+"T00:00:00+07:00")+86400000).toISOString()),
+      db.from("pd_pro_order").select("order_id",{count:"exact",head:true}).eq("workspace_id",id).eq("outcome","ACTIVATED").is("refunded_at",null).gte("settled_at",day+"T00:00:00+07:00").lt("settled_at",new Date(Date.parse(day+"T00:00:00+07:00")+86400000).toISOString())
+    ]);
+    if([s,t,c,joins,referrals,campaignJoins,orders].some(r=>r.error))return out({error:"GROWTH_DATA_UNAVAILABLE"},503);
+    return out({day,settings:s.data,tasks:t.data,campaigns:c.data,counts:{registrations:joins.count,affiliate:referrals.count,campaign:campaignJoins.count,upgrades:orders.count}});
+   }
+   if(body.action==="growth_plan"){
+    const r=await db.rpc("pd_growth_plan",{p_actor:auth.user.id,p_workspace:id,p_day:day});
+    return r.error?out({error:"PLAN_FAILED"},409):out({created:r.data});
+   }
+   if(body.action==="growth_review"){
+    if(typeof body.task_id!=="string"||!/^[0-9a-f-]{36}$/i.test(body.task_id)||typeof body.approve!=="boolean")return out({error:"INVALID_REVIEW"},400);
+    const r=await db.rpc("pd_growth_review",{p_actor:auth.user.id,p_workspace:id,p_task:body.task_id,p_approve:body.approve});
+    return r.error||!r.data?out({error:"REVIEW_FAILED"},409):out({ok:true});
+   }
+   if(body.action==="growth_settings"){
+    const j=body.daily_join_target,p=body.daily_pro_target;
+    if(!Number.isSafeInteger(j)||!Number.isSafeInteger(p)||j<0||j>10000||p<0||p>10000)return out({error:"INVALID_TARGET"},400);
+    const r=await db.from("pd_growth_settings").update({daily_join_target:j,daily_pro_target:p}).eq("workspace_id",id);
+    return r.error?out({error:"TARGET_FAILED"},409):out({ok:true});
+   }
+   if(body.action==="growth_campaign"){
+    const title=typeof body.title==="string"?body.title.trim().slice(0,200):"";
+    if(!title||!["THREADS","INSTAGRAM","FACEBOOK","TIKTOK","WEB","TELEGRAM","OTHER"].includes(body.channel))return out({error:"INVALID_CAMPAIGN"},400);
+    const r=await db.from("pd_growth_campaign").insert({workspace_id:id,title,channel:body.channel,active:true}).select("code").single();
+    return r.error?out({error:"CAMPAIGN_FAILED"},409):out({code:r.data.code});
+   }
+   return out({error:"INVALID_GROWTH_ACTION"},400);
+  }
   if(body.action==="overview"){
    const [s,free,pro,referrals,comm,payout,orders]=await Promise.all([
     db.from("pd_pro_settings").select("price_idr,free_rate,pro_rate,mentor_days,payout_hold_days,enabled").eq("workspace_id",id).single(),
