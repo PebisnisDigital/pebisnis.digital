@@ -1683,7 +1683,7 @@ async function sendPdAffiliate(token: string, chatId: number, userId: string, de
     "Komisi pending: "+formatRupiah(Number(a.pending_idr)),
     "Komisi tersedia: "+formatRupiah(Number(a.available_idr)),
     "Komisi cair: "+formatRupiah(Number(a.paid_idr)),
-    "Ketik /pro untuk informasi upgrade."].join("\n"));
+    "Ketik /cairkan untuk permintaan pencairan.","Ketik /pro untuk informasi upgrade."].join("\n"));
 }
 
 async function processPdCheckout(token:string,chatId:number,userId:string,deliveryId:string) {
@@ -1780,8 +1780,10 @@ async function processTelegramUpdate(job: Record<string, unknown>, controls: Eme
     pdWorkspaceEnabled=Boolean(scope.data);
   }
   const pdAffiliateRequested = pdWorkspaceEnabled && /^\/?affiliate(?:@[A-Za-z0-9_]+)?$/i.test(update.message?.text?.trim() ?? "");
+  const pdPayoutOrder = pdWorkspaceEnabled ? (update.message?.text?.trim().match(/^\/cairkan(?:@[A-Za-z0-9_]+)?\s+([0-9a-f-]{36})$/i)?.[1] ?? null) : null;
+  const pdPayoutList = pdWorkspaceEnabled && /^\/cairkan(?:@[A-Za-z0-9_]+)?$/i.test(update.message?.text?.trim() ?? "");
   const pdProRequested = pdWorkspaceEnabled && /^\/?pro(?:@[A-Za-z0-9_]+)?$/i.test(update.message?.text?.trim() ?? "");
-  if (!pdAffiliateRequested && !pdProRequested && !libraryRequested && !start.isStart && !subscribe && !checkoutRequested && !proofCandidate && !proofUploadOrderId && callbackAction !== "onboarding:check" && callbackAction !== "broadcast:unsubscribe") return;
+  if (!pdPayoutList && !pdPayoutOrder && !pdAffiliateRequested && !pdProRequested && !libraryRequested && !start.isStart && !subscribe && !checkoutRequested && !proofCandidate && !proofUploadOrderId && callbackAction !== "onboarding:check" && callbackAction !== "broadcast:unsubscribe") return;
 
   const userId = await registerUser(workspaceId, identity, chat.id);
   if(pdWorkspaceEnabled) {
@@ -1794,7 +1796,7 @@ async function processTelegramUpdate(job: Record<string, unknown>, controls: Eme
       } else throw new Error("PD_MEMBER_REGISTER_FAILED");
     }
   }
-  const responseKey = pdAffiliateRequested ? "command:pd-affiliate" : pdProRequested ? "command:pd-pro" : libraryRequested ? "command:member-library" : start.isStart
+  const responseKey = pdPayoutOrder ? "command:pd-payout:"+pdPayoutOrder : pdPayoutList ? "command:pd-payout-list" : pdAffiliateRequested ? "command:pd-affiliate" : pdProRequested ? "command:pd-pro" : libraryRequested ? "command:member-library" : start.isStart
     ? `start:${start.parameter ?? "home"}`
     : subscribe
       ? "command:subscribe"
@@ -1811,6 +1813,19 @@ async function processTelegramUpdate(job: Record<string, unknown>, controls: Eme
   if (callback?.id) await telegramCall<true>(token, "answerCallbackQuery", { callback_query_id: callback.id });
   if (!delivery.shouldSend) return;
 
+  if(pdPayoutOrder) {
+    const r=await supabase.rpc("pd_request_payout",{p_user_id:userId,p_order_id:pdPayoutOrder});
+    if(r.error){await sendReservedText(token,chat.id,delivery.id,"Komisi belum tersedia atau order tidak valid.");return;}
+    await sendReservedText(token,chat.id,delivery.id,"Permintaan pencairan: "+formatRupiah(Number(r.data?.amount_idr))+"\nStatus: "+r.data?.status+"\nAdmin akan memeriksa. Jangan kirim data rekening di grup.");
+    return;
+  }
+  if(pdPayoutList) {
+    const r=await supabase.from("pd_commission").select("order_id,commission_idr").eq("affiliate_id",userId).eq("workspace_id",workspaceId).eq("status","AVAILABLE").order("recorded_at",{ascending:true}).limit(10);
+    if(r.error)throw new Error("PD_PAYOUT_LIST_FAILED");
+    const lines=(r.data??[]).map(c=>formatRupiah(Number(c.commission_idr))+"\n/cairkan "+c.order_id);
+    await sendReservedText(token,chat.id,delivery.id,lines.length?"Pilih komisi untuk dicairkan (salin perintah):\n\n"+lines.join("\n\n"):"Belum ada komisi yang tersedia untuk dicairkan.");
+    return;
+  }
   if(pdAffiliateRequested) {await sendPdAffiliate(token,chat.id,userId,delivery.id);return;}
   if(pdProRequested) {
     if(!controls.checkout_enabled){await sendReservedText(token,chat.id,delivery.id,"Pendaftaran sedang dijeda.");return;}
