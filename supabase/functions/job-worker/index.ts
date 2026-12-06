@@ -1666,6 +1666,70 @@ async function processCheckoutRequest(
   }
 }
 
+// PRO features remain disabled unless the staged SQL and runtime flag are installed.
+const pdProRuntime = Deno.env.get("PD_PRO_RUNTIME") === "true";
+const pdOrderLabel = "PEBISNIS.DIGITAL PRO";
+
+async function sendPdAffiliate(token: string, chatId: number, userId: string, deliveryId: string) {
+  const result = await supabase.rpc("pd_affiliate_summary",{p_user_id:userId});
+  if (result.error || !result.data) throw new Error("PD_AFFILIATE_READ_FAILED");
+  const a = result.data;
+  const me = await telegramCall<{username?:string}>(token,"getMe",{});
+  if (!me.username || !/^[A-Za-z0-9_]+$/.test(me.username)) throw new Error("PD_BOT_USERNAME_MISSING");
+  const link = "https://t.me/"+me.username+"?start=ref_"+a.referral_code;
+  await sendReservedText(token,chatId,deliveryId,
+    ["AFFILIATE PEBISNIS.DIGITAL","Membership: "+a.tier,"Komisi: "+a.rate+"%",
+    "Link ajak teman: "+link,"Referral: "+a.referrals,"Referral PRO: "+a.pro_referrals,
+    "Komisi pending: "+formatRupiah(Number(a.pending_idr)),
+    "Komisi tersedia: "+formatRupiah(Number(a.available_idr)),
+    "Komisi cair: "+formatRupiah(Number(a.paid_idr)),
+    "Ketik /pro untuk informasi upgrade."].join("\n"));
+}
+
+async function processPdCheckout(token:string,chatId:number,userId:string,deliveryId:string) {
+  const result = await supabase.rpc("pd_create_pro_order",{p_user_id:userId});
+  if(result.error) {
+    if(/PRO_CHECKOUT_DISABLED/.test(result.error.message??"")) {
+      await sendReservedText(token,chatId,deliveryId,"Pendaftaran PRO belum dibuka."); return;
+    }
+    throw new Error("PD_ORDER_CREATE_FAILED");
+  }
+  const data=result.data;
+  if(data?.status==="ALREADY_PRO") {await sendReservedText(token,chatId,deliveryId,"Kamu sudah PRO. Ketik AKSES untuk membuka seluruh materi.");return;}
+  if(data?.status!=="PENDING_PAYMENT"||!data.order_id) {
+    await sendReservedText(token,chatId,deliveryId,"Ada transaksi sebelumnya yang perlu diperiksa admin. Jangan melakukan pembayaran kedua.");return;
+  }
+  const {data:row,error}=await supabase.from("purchase_orders").select("*").eq("id",data.order_id).eq("user_id",userId).single();
+  if(error||!row||row.product_label!==pdOrderLabel) throw new Error("PD_ORDER_READ_FAILED");
+  let order=row as PurchaseOrder;
+  if(!order.gateway_transaction_id) {
+    const configResult=await supabase.rpc("internal_get_buatqris_configuration");
+    const config=configResult.data as BuatQrisRuntimeConfig|null;
+    if(configResult.error||!config?.enabled||config.mode!=="LIVE") {
+      await sendReservedText(token,chatId,deliveryId,"Pembayaran PRO belum siap. Silakan hubungi admin.");return;
+    }
+    const claim=await supabase.from("pd_pro_order").update({gateway_claimed_at:new Date().toISOString()})
+      .eq("order_id",order.id).is("gateway_claimed_at",null).select("order_id").maybeSingle();
+    if(claim.error)throw new Error("PD_GATEWAY_CLAIM_FAILED");
+    if(!claim.data) {
+      await sendReservedText(token,chatId,deliveryId,"Tagihan sedang disiapkan atau perlu diperiksa admin. Jangan membayar dua kali.");return;
+    }
+    const settings={...DEFAULT_CHECKOUT,...((await getSetting<Partial<CheckoutSettings>>("bot.checkout"))??{}),buatqris_enabled:true,manual_enabled:false};
+    try{order=await ensureBuatQrisTransaction(order,settings);}
+    catch{
+      // The provider may already have created an invoice. Never retry automatically.
+      await sendReservedText(token,chatId,deliveryId,"Pembuatan tagihan belum terkonfirmasi. Hubungi admin untuk pengecekan.");return;
+    }
+  }
+  if(order.gateway_is_test||Number(order.gateway_requested_amount_idr)!==Number(data.amount_idr)||!order.gateway_payment_url||!/^https:\/\//i.test(order.gateway_payment_url)) {
+    await sendReservedText(token,chatId,deliveryId,"Tagihan perlu diperiksa admin sebelum pembayaran.");return;
+  }
+  await sendReservedText(token,chatId,deliveryId,
+    "PEBISNIS.DIGITAL PRO\nSekali bayar: "+formatRupiah(Number(data.amount_idr))+
+    "\nAkses 365 materi dan komisi affiliate 50%.\nBayar melalui QRIS: "+escapeTelegramHtml(order.gateway_payment_url)+
+    "\nSetelah pembayaran terverifikasi, ketik AKSES.");
+}
+
 async function processTelegramUpdate(job: Record<string, unknown>, controls: EmergencyControls) {
   const updateRowId = String(job.entity_id ?? "");
   const { data: row, error } = await supabase.from("telegram_updates")
@@ -1708,10 +1772,22 @@ async function processTelegramUpdate(job: Record<string, unknown>, controls: Eme
   const callbackAction = callback?.data ?? null;
   const proofUploadOrderId = paymentProofUploadOrderId(callbackAction);
   const checkoutRequested = buy || callbackAction === "checkout:create";
-  if (!libraryRequested && !start.isStart && !subscribe && !checkoutRequested && !proofCandidate && !proofUploadOrderId && callbackAction !== "onboarding:check" && callbackAction !== "broadcast:unsubscribe") return;
+  const pdAffiliateRequested = pdProRuntime && /^\/?affiliate(?:@[A-Za-z0-9_]+)?$/i.test(update.message?.text?.trim() ?? "");
+  const pdProRequested = pdProRuntime && /^\/?pro(?:@[A-Za-z0-9_]+)?$/i.test(update.message?.text?.trim() ?? "");
+  if (!pdAffiliateRequested && !pdProRequested && !libraryRequested && !start.isStart && !subscribe && !checkoutRequested && !proofCandidate && !proofUploadOrderId && callbackAction !== "onboarding:check" && callbackAction !== "broadcast:unsubscribe") return;
 
   const userId = await registerUser(workspaceId, identity, chat.id);
-  const responseKey = libraryRequested ? "command:member-library" : start.isStart
+  if(pdProRuntime) {
+    const rawCode=start.parameter?.match(/^ref_([0-9a-f]{32})$/i)?.[1]?.toLowerCase()??null;
+    const reg=await supabase.rpc("pd_register_member",{p_user_id:userId,p_referral_code:rawCode});
+    if(reg.error) {
+      if(rawCode&&/INVALID_REFERRAL/.test(reg.error.message??"")) {
+        const fallback=await supabase.rpc("pd_register_member",{p_user_id:userId,p_referral_code:null});
+        if(fallback.error)throw new Error("PD_MEMBER_REGISTER_FAILED");
+      } else throw new Error("PD_MEMBER_REGISTER_FAILED");
+    }
+  }
+  const responseKey = pdAffiliateRequested ? "command:pd-affiliate" : pdProRequested ? "command:pd-pro" : libraryRequested ? "command:member-library" : start.isStart
     ? `start:${start.parameter ?? "home"}`
     : subscribe
       ? "command:subscribe"
@@ -1728,7 +1804,20 @@ async function processTelegramUpdate(job: Record<string, unknown>, controls: Eme
   if (callback?.id) await telegramCall<true>(token, "answerCallbackQuery", { callback_query_id: callback.id });
   if (!delivery.shouldSend) return;
 
+  if(pdAffiliateRequested) {await sendPdAffiliate(token,chat.id,userId,delivery.id);return;}
+  if(pdProRequested) {
+    if(!controls.checkout_enabled){await sendReservedText(token,chat.id,delivery.id,"Pendaftaran sedang dijeda.");return;}
+    await processPdCheckout(token,chat.id,userId,delivery.id);return;
+  }
+
   if (libraryRequested) {
+    if(pdProRuntime) {
+      const {data:pro,error:proError}=await supabase.from("pd_pro_order")
+        .select("order_id").eq("workspace_id",workspaceId).eq("buyer_id",userId).eq("outcome","ACTIVATED").order("settled_at",{ascending:false}).limit(1);
+      if(proError)throw new Error("PD_LIBRARY_ORDER_READ_FAILED");
+      const proUrl=pro?.[0]?.order_id?await issueMemberLibraryUrl(pro[0].order_id):null;
+      if(proUrl){await sendReservedText(token,chat.id,delivery.id,"Akses PRO aktif! Buka 365 materi: "+escapeTelegramHtml(proUrl)+"\nLink pribadi. Jangan dibagikan.");return;}
+    }
     const {data: orders,error: orderError}=await supabase.from("purchase_orders")
       .select("id").eq("workspace_id",workspaceId).eq("user_id",userId)
       .eq("status","PAID").eq("product_label","PEBISNIS DIGITAL TELEGRAM")
@@ -1773,6 +1862,13 @@ async function processTelegramUpdate(job: Record<string, unknown>, controls: Eme
   }
 
   if (checkoutRequested) {
+    if(pdProRuntime) {
+      const pending=await supabase.from("purchase_orders").select("id")
+        .eq("user_id",userId).eq("workspace_id",workspaceId).eq("product_label",pdOrderLabel)
+        .in("status",["PENDING_PAYMENT","PENDING_VERIFICATION"]).limit(1);
+      if(pending.error)throw new Error("PD_PENDING_ORDER_READ_FAILED");
+      if(pending.data?.length){await sendReservedText(token,chat.id,delivery.id,"Ada tagihan PRO yang masih aktif. Ketik /pro untuk melanjutkan.");return;}
+    }
     if (!controls.checkout_enabled) {
       const botNotifications = await getBotNotificationSettings();
       await sendReservedText(token, chat.id, delivery.id, botNotifications.checkout_paused_text);
@@ -1991,6 +2087,10 @@ async function processFollowUpStep(job: Record<string, unknown>) {
   if (automationError || !automation) throw new Error("FOLLOW_UP_AUTOMATION_NOT_FOUND");
   if (orderError || !orderData) throw new Error("FOLLOW_UP_ORDER_NOT_FOUND");
   let order = orderData as PurchaseOrder;
+  if(order.product_label===pdOrderLabel) {
+    await supabase.from("follow_up_enrollments").update({status:"CANCELLED",failure_code:"PD_PRO_SEPARATE_FLOW",completed_at:new Date().toISOString()}).eq("id",enrollment.id);
+    return;
+  }
   if (automation.status !== "ACTIVE" || order.status !== "PENDING_PAYMENT") {
     await supabase.from("follow_up_enrollments").update({
       status: "CANCELLED",
@@ -2090,6 +2190,11 @@ async function processPurchaseAccess(job: Record<string, unknown>) {
   if (orderError || !orderData) throw new Error("PURCHASE_ORDER_NOT_FOUND");
   const order = orderData as PurchaseOrder;
   if (order.status !== "PAID") return;
+  if(order.product_label===pdOrderLabel) {
+    if(!pdProRuntime)throw new Error("PD_RUNTIME_DISABLED");
+    const result=await supabase.rpc("pd_settle_pro_order",{p_order_id:order.id});
+    if(result.error||result.data?.status!=="ACTIVATED")throw new Error("PD_PAYMENT_REQUIRES_REVIEW");
+  }
   if (order.access_delivery_status === "SENT" && order.access_message_id) return;
   if (order.access_delivery_status === "OUTCOME_UNKNOWN") throw new OutcomeUnknownError("PURCHASE_ACCESS_REQUIRES_REVIEW");
 
