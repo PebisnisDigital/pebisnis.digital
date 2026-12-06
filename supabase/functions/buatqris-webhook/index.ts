@@ -90,6 +90,24 @@ Deno.serve(async (request: Request) => {
   if (eventType !== "payment.success" && status !== "success") return jsonResponse({ received: true, ignored: true });
   if (paidAt && Number.isNaN(Date.parse(paidAt))) return jsonResponse({ error: "INVALID_PAID_AT" }, 400);
 
+  // Strict validation for PRO only. Legacy callback behavior is unchanged.
+  const proRuntime = Deno.env.get("PD_PRO_RUNTIME") === "true";
+  let proOrderId: string | null = null;
+  if (proRuntime) {
+    const lookup = await supabase.from("purchase_orders").select("id").eq("gateway_transaction_id",transactionId).maybeSingle();
+    if (lookup.error) return jsonResponse({error:"ORDER_LOOKUP_FAILED"},503);
+    if (lookup.data) {
+      const mapping = await supabase.from("pd_pro_order").select("order_id,expected_price_idr").eq("order_id",lookup.data.id).maybeSingle();
+      if (mapping.error) return jsonResponse({error:"PRO_ORDER_LOOKUP_FAILED"},503);
+      if (mapping.data) {
+        proOrderId = mapping.data.order_id;
+        if (status !== "success" || eventType !== "payment.success" || payload.is_test !== false
+          || payload.amount == null || integer(payload.amount) !== Number(mapping.data.expected_price_idr)) {
+          return jsonResponse({error:"PRO_PAYMENT_REQUIRES_REVIEW"},422);
+        }
+      }
+    }
+  }
   const eventKey = [transactionId, eventType, paidAt || "no-time"].join(":");
   const { data, error } = await supabase.rpc("internal_process_buatqris_webhook", {
     p_event_key: eventKey,
@@ -109,5 +127,9 @@ Deno.serve(async (request: Request) => {
     return jsonResponse({ error: notFound ? "ORDER_NOT_FOUND" : "PROCESSING_FAILED" }, notFound ? 404 : 503);
   }
 
+  if (proOrderId) {
+    const settlement = await supabase.rpc("pd_settle_pro_order",{p_order_id:proOrderId});
+    if (settlement.error) return jsonResponse({error:"PRO_SETTLEMENT_RETRY"},503);
+  }
   return jsonResponse({ received: true, result: data });
 });
