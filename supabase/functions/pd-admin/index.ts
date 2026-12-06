@@ -23,6 +23,15 @@ Deno.serve(async req=>{
   if(owner.error||!owner.data)return out({error:"OWNER_REQUIRED"},403);
   const raw=await req.text();if(raw.length>8000)return out({error:"BAD_REQUEST"},400);
   const body=JSON.parse(raw);
+  if(body.action==="office_report"){
+   if(Deno.env.get("PD_OFFICE_RUNTIME")!=="true")return out({error:"OFFICE_NOT_ENABLED"},503);
+   const days=body.days===7?7:body.days===30?30:1;
+   const day=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Jakarta",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+   const start=Date.parse(day+"T00:00:00+07:00");
+   if(!Number.isFinite(start))return out({error:"DATE_UNAVAILABLE"},503);
+   const r=await db.rpc("pd_office_report",{p_actor:auth.user.id,p_workspace:id,p_from:new Date(start-(days-1)*86400000).toISOString(),p_to:new Date(start+86400000).toISOString()});
+   return r.error?out({error:"OFFICE_REPORT_FAILED"},503):out({days,...r.data});
+  }
   if(body.action==="closing_overview"){
    if(Deno.env.get("PD_CLOSING_RUNTIME")!=="true")return out({error:"CLOSING_NOT_ENABLED"},503);
    const days=body.days===7?7:body.days===30?30:1;
