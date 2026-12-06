@@ -1831,8 +1831,9 @@ async function processTelegramUpdate(job: Record<string, unknown>, controls: Eme
   const pdMentorCommand = pdWorkspaceEnabled && Deno.env.get("PD_MENTOR_RUNTIME")==="true" ? (update.message?.text?.trim().match(/^\/(mentor|misi|profil|progres|resetmentor)(?:@[A-Za-z0-9_]+)?(?:\s+([\s\S]*))?$/i)??null) : null;
   const pdPayoutOrder = pdWorkspaceEnabled ? (update.message?.text?.trim().match(/^\/cairkan(?:@[A-Za-z0-9_]+)?\s+([0-9a-f-]{36})$/i)?.[1] ?? null) : null;
   const pdPayoutList = pdWorkspaceEnabled && /^\/cairkan(?:@[A-Za-z0-9_]+)?$/i.test(update.message?.text?.trim() ?? "");
+  const pdClosingCommand = pdWorkspaceEnabled && Deno.env.get("PD_CLOSING_RUNTIME")==="true" ? (update.message?.text?.trim().match(/^\/(infopro|ingatkanpro|stoppro|upgrade)(?:@[A-Za-z0-9_]+)?$/i)?.[1]?.toLowerCase()??null) : null;
   const pdProRequested = pdWorkspaceEnabled && /^\/?pro(?:@[A-Za-z0-9_]+)?$/i.test(update.message?.text?.trim() ?? "");
-  if (!pdMentorCommand && !pdPayoutList && !pdPayoutOrder && !pdAffiliateRequested && !pdProRequested && !libraryRequested && !start.isStart && !subscribe && !checkoutRequested && !proofCandidate && !proofUploadOrderId && callbackAction !== "onboarding:check" && callbackAction !== "broadcast:unsubscribe") return;
+  if (!pdClosingCommand && !pdMentorCommand && !pdPayoutList && !pdPayoutOrder && !pdAffiliateRequested && !pdProRequested && !libraryRequested && !start.isStart && !subscribe && !checkoutRequested && !proofCandidate && !proofUploadOrderId && callbackAction !== "onboarding:check" && callbackAction !== "broadcast:unsubscribe") return;
 
   const userId = await registerUser(workspaceId, identity, chat.id);
   if(pdWorkspaceEnabled) {
@@ -1848,7 +1849,7 @@ async function processTelegramUpdate(job: Record<string, unknown>, controls: Eme
       } else throw new Error("PD_MEMBER_REGISTER_FAILED");
     }
   }
-  const responseKey = pdMentorCommand ? "command:pd-mentor:"+pdMentorCommand[1].toLowerCase() : pdPayoutOrder ? "command:pd-payout:"+pdPayoutOrder : pdPayoutList ? "command:pd-payout-list" : pdAffiliateRequested ? "command:pd-affiliate" : pdProRequested ? "command:pd-pro" : libraryRequested ? "command:member-library" : start.isStart
+  const responseKey = pdClosingCommand ? "command:pd-closing:"+pdClosingCommand : pdMentorCommand ? "command:pd-mentor:"+pdMentorCommand[1].toLowerCase() : pdPayoutOrder ? "command:pd-payout:"+pdPayoutOrder : pdPayoutList ? "command:pd-payout-list" : pdAffiliateRequested ? "command:pd-affiliate" : pdProRequested ? "command:pd-pro" : libraryRequested ? "command:member-library" : start.isStart
     ? `start:${start.parameter ?? "home"}`
     : subscribe
       ? "command:subscribe"
@@ -1865,6 +1866,26 @@ async function processTelegramUpdate(job: Record<string, unknown>, controls: Eme
   if (callback?.id) await telegramCall<true>(token, "answerCallbackQuery", { callback_query_id: callback.id });
   if (!delivery.shouldSend) return;
 
+  if(pdClosingCommand) {
+    if(pdClosingCommand==="upgrade") {
+      if(!controls.checkout_enabled){await sendReservedText(token,chat.id,delivery.id,"Pendaftaran sedang dijeda.");return;}
+      await processPdCheckout(token,chat.id,userId,delivery.id);return;
+    }
+    const event=pdClosingCommand==="infopro"?"INTEREST":pdClosingCommand==="ingatkanpro"?"OPT_IN":"OPT_OUT";
+    const r=await supabase.rpc("pd_closing_event",{p_user:userId,p_event:event});
+    if(r.error)throw Error("PD_CLOSING_EVENT_FAILED");
+    if(event==="INTEREST"){
+      const s=await supabase.rpc("pd_affiliate_summary",{p_user_id:userId});
+      if(s.error||!s.data)throw Error("PD_PRO_INFO_FAILED");
+      const a=s.data;
+      await sendReservedText(token,chat.id,delivery.id,
+        "PEBISNIS.DIGITAL PRO\nAkses 365 materi sekaligus. Komisi affiliate saat ini "+a.rate+"%.\nHarga PRO: "+formatRupiah(Number(a.price_idr))+
+        "\nKetik /upgrade jika ingin membuat tagihan. Tidak wajib upgrade untuk menjadi affiliate.\nJika ingin maksimal dua pengingat dalam tiga hari, ketik /ingatkanpro. Berhenti: /stoppro.");
+      return;
+    }
+    const message=r.data?.status==="OPTED_IN"?"Pengingat PRO diaktifkan. Maksimal dua pengingat, berhenti kapan saja dengan /stoppro.":r.data?.status==="OPTED_OUT"?"Pengingat PRO dinonaktifkan. Materi gratis tetap dapat diakses.":r.data?.status==="ALREADY_PRO"?"Kamu sudah PRO. Ketik AKSES.":r.data?.status==="DISABLED"?"Pengingat belum tersedia.":"Pengingat sudah pernah dijadwalkan. Tidak ada jadwal baru.";
+    await sendReservedText(token,chat.id,delivery.id,message);return;
+  }
   if(pdMentorCommand) {
     await processPdMentor(token,chat.id,userId,delivery.id,updateRowId,pdMentorCommand[1].toLowerCase(),pdMentorCommand[2]??"");return;
   }
@@ -1883,6 +1904,11 @@ async function processTelegramUpdate(job: Record<string, unknown>, controls: Eme
   }
   if(pdAffiliateRequested) {await sendPdAffiliate(token,chat.id,userId,delivery.id);return;}
   if(pdProRequested) {
+    if(Deno.env.get("PD_CLOSING_RUNTIME")==="true"){
+      const r=await supabase.rpc("pd_closing_event",{p_user:userId,p_event:"INTEREST"});
+      if(r.error)throw Error("PD_INTEREST_FAILED");
+      await sendReservedText(token,chat.id,delivery.id,"Kenali dulu fasilitas PRO dengan /infopro. Jika sudah siap membeli, ketik /upgrade.");return;
+    }
     if(!controls.checkout_enabled){await sendReservedText(token,chat.id,delivery.id,"Pendaftaran sedang dijeda.");return;}
     await processPdCheckout(token,chat.id,userId,delivery.id);return;
   }
