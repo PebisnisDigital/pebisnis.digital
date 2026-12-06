@@ -24,13 +24,16 @@ begin
  if not found or not s.enabled then raise exception 'PRO_CHECKOUT_DISABLED'; end if;
  select private_chat_id into v_chat from public.users where id=p_user_id and workspace_id=m.workspace_id;
  if v_chat is null then raise exception 'TELEGRAM_START_REQUIRED'; end if;
+ if exists(select 1 from public.pd_pro_order p join public.purchase_orders po on po.id=p.order_id
+  where p.buyer_id=p_user_id and p.workspace_id=m.workspace_id and p.settled_at is null and po.status='PAID')
+ then return jsonb_build_object('status','PAYMENT_RECONCILIATION_REQUIRED'); end if;
  select po.* into o from public.purchase_orders po
- where po.user_id=p_user_id and po.workspace_id=m.workspace_id and po.status='PENDING_PAYMENT'
+ where po.user_id=p_user_id and po.workspace_id=m.workspace_id and po.status in ('PENDING_PAYMENT','PENDING_VERIFICATION')
  order by po.created_at desc limit 1 for update;
  if found then
   if not exists(select 1 from public.pd_pro_order p where p.order_id=o.id and p.buyer_id=p_user_id)
    then return jsonb_build_object('status','LEGACY_PENDING_REVIEW'); end if;
-  return jsonb_build_object('status','PENDING_PAYMENT','order_id',o.id,'amount_idr',o.amount_idr);
+  return jsonb_build_object('status',o.status,'order_id',o.id,'amount_idr',o.amount_idr);
  end if;
  insert into public.purchase_orders(user_id,workspace_id,product_label,amount_idr,base_amount_idr,discount_amount_idr,unique_code_amount_idr,private_chat_id,status,source)
  values(p_user_id,m.workspace_id,'PEBISNIS.DIGITAL PRO',s.price_idr,s.price_idr,0,0,v_chat,'PENDING_PAYMENT','BOT')
