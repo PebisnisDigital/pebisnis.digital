@@ -1837,7 +1837,10 @@ async function processTelegramUpdate(job: Record<string, unknown>, controls: Eme
   const userId = await registerUser(workspaceId, identity, chat.id);
   if(pdWorkspaceEnabled) {
     const rawCode=start.parameter?.match(/^ref_([0-9a-f]{32})$/i)?.[1]?.toLowerCase()??null;
-    const reg=await supabase.rpc("pd_register_member",{p_user_id:userId,p_referral_code:rawCode});
+    const campaignCode=Deno.env.get("PD_GROWTH_RUNTIME")==="true" ? start.parameter?.match(/^camp_([0-9a-f]{32})$/i)?.[1]?.toLowerCase()??null : null;
+    const reg=campaignCode
+      ? await supabase.rpc("pd_growth_register",{p_user:userId,p_campaign_code:campaignCode})
+      : await supabase.rpc("pd_register_member",{p_user_id:userId,p_referral_code:rawCode});
     if(reg.error) {
       if(rawCode&&/INVALID_REFERRAL/.test(reg.error.message??"")) {
         const fallback=await supabase.rpc("pd_register_member",{p_user_id:userId,p_referral_code:null});
