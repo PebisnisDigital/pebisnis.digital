@@ -25,6 +25,7 @@ jobs:
           psql -h localhost -U postgres -d pd_fixture -v ON_ERROR_STOP=1 -f docs/pebisnis-pro/regression.sql
           psql -h localhost -U postgres -d pd_fixture -v ON_ERROR_STOP=1 -f docs/pebisnis-pro/admin-regression.sql
           psql -h localhost -U postgres -d pd_fixture -v ON_ERROR_STOP=1 -f docs/pebisnis-pro/mentor-regression.sql
+          psql -h localhost -U postgres -d pd_fixture -v ON_ERROR_STOP=1 -f docs/pebisnis-pro/growth-regression.sql
   frontend:
     runs-on: ubuntu-latest
     steps:
