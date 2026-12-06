@@ -20,6 +20,9 @@ begin
  select * into m from public.pd_membership where user_id=p_user_id for update;
  if not found then raise exception 'MEMBER_NOT_REGISTERED'; end if;
  if m.tier='PRO' then return jsonb_build_object('status','ALREADY_PRO'); end if;
+ if exists(select 1 from public.purchase_orders po where po.workspace_id=m.workspace_id and po.user_id=m.user_id
+ and po.product_label='PEBISNIS DIGITAL TELEGRAM' and po.status='PAID' and not po.is_test and not coalesce(po.gateway_is_test,false))
+ then return jsonb_build_object('status','LEGACY_ENTITLEMENT_REVIEW'); end if;
  select * into s from public.pd_pro_settings where workspace_id=m.workspace_id;
  if not found or not s.enabled then raise exception 'PRO_CHECKOUT_DISABLED'; end if;
  select private_chat_id into v_chat from public.users where id=p_user_id and workspace_id=m.workspace_id;
