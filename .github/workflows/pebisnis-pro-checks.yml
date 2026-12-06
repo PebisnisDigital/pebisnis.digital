@@ -48,3 +48,5 @@ jobs:
       - name: Typecheck Edge Functions without credentials
         run: |
           deno check --node-modules-dir=auto supabase/functions/job-worker/index.ts supabase/functions/buatqris-webhook/index.ts supabase/functions/member-library/index.ts supabase/functions/pd-admin/index.ts supabase/functions/pd-growth-agent/index.ts supabase/functions/pd-office-webhook/index.ts
+      - name: Test signed payment callbacks against local mock
+        run: deno test --node-modules-dir=auto --allow-env --allow-net=127.0.0.1 tests/pro-webhook.fixture.test.ts
