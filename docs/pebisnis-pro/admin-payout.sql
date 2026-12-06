@@ -1,5 +1,6 @@
 -- Stage after library-affiliate.sql. Manual payout only; no money transfer API.
 begin;
+alter table public.pd_pro_order add column refunded_at timestamptz;
 alter table public.pd_pro_settings add column payout_hold_days integer not null default 14 check(payout_hold_days between 1 and 90);
 create table public.pd_payout (
  order_id uuid primary key references public.pd_commission(order_id),
@@ -60,16 +61,16 @@ begin
  select * into c from public.pd_commission where order_id=p_order and workspace_id=p_workspace for update;
  select * into p from public.pd_payout where order_id=p_order and workspace_id=p_workspace for update;
  if p_action='RELEASE' then
-  if c.status is distinct from 'PENDING' or m.outcome is distinct from 'ACTIVATED' or o.status is distinct from 'PAID'
+  if m.refunded_at is not null or c.status is distinct from 'PENDING' or m.outcome is distinct from 'ACTIVATED' or o.status is distinct from 'PAID'
     or o.is_test is distinct from false or o.gateway_is_test is distinct from false
     or c.recorded_at+make_interval(days=>s.payout_hold_days)>now()
   then raise exception 'COMMISSION_NOT_RELEASABLE'; end if;
   update public.pd_commission set status='AVAILABLE' where order_id=p_order;
  elsif p_action='APPROVE' then
-  if p.status is distinct from 'REQUESTED' or c.status is distinct from 'AVAILABLE' or o.status is distinct from 'PAID' then raise exception 'PAYOUT_NOT_APPROVABLE'; end if;
+  if m.refunded_at is not null or p.status is distinct from 'REQUESTED' or c.status is distinct from 'AVAILABLE' or o.status is distinct from 'PAID' then raise exception 'PAYOUT_NOT_APPROVABLE'; end if;
   update public.pd_payout set status='APPROVED',approved_at=now() where order_id=p_order;
  elsif p_action='RECORD_PAID' then
-  if p.status is distinct from 'APPROVED' or c.status is distinct from 'AVAILABLE' or o.status is distinct from 'PAID' or nullif(btrim(p_ref),'') is null
+  if m.refunded_at is not null or p.status is distinct from 'APPROVED' or c.status is distinct from 'AVAILABLE' or o.status is distinct from 'PAID' or nullif(btrim(p_ref),'') is null
   then raise exception 'PAYOUT_NOT_RECORDABLE'; end if;
   update public.pd_payout set status='PAID',paid_at=now(),transfer_reference=btrim(p_ref) where order_id=p_order;
   update public.pd_commission set status='PAID' where order_id=p_order;
@@ -83,8 +84,11 @@ begin
   update public.pd_commission set status='VOID' where order_id=p_order and status in ('PENDING','AVAILABLE');
   -- Paid commissions remain historical; any recovery is manual. No automatic money movement.
   -- Revoke only new PRO entitlement; legacy library entitlement is independently checked.
-  if m.outcome='ACTIVATED' then
-   update public.pd_membership set tier='FREE',upgraded_at=null,mentor_until=null where user_id=m.buyer_id and workspace_id=p_workspace;
+  if m.refunded_at is null then
+   update public.pd_pro_order set refunded_at=now() where order_id=p_order;
+   if m.outcome='ACTIVATED' and not exists(select 1 from public.pd_pro_order x where x.workspace_id=m.workspace_id and x.buyer_id=m.buyer_id and x.order_id<>m.order_id and x.outcome='ACTIVATED' and x.refunded_at is null) then
+    update public.pd_membership set tier='FREE',upgraded_at=null,mentor_until=null where user_id=m.buyer_id and workspace_id=p_workspace;
+   end if;
   end if;
  else raise exception 'INVALID_ACTION'; end if;
  insert into public.pd_finance_audit(workspace_id,actor_id,action,order_id,details)
@@ -93,4 +97,13 @@ begin
 end $$;
 revoke all on function public.pd_owner_action(uuid,uuid,text,uuid,text) from public,anon,authenticated;
 grant execute on function public.pd_owner_action(uuid,uuid,text,uuid,text) to service_role;
+-- A refunded order can never regain library access when a member later repurchases.
+create or replace function public.pd_library_order_allowed(p_order_id uuid)
+returns boolean language sql stable security invoker set search_path='' as $
+ select exists(select 1 from public.purchase_orders o
+ where o.id=p_order_id and o.status='PAID' and not o.is_test and not coalesce(o.gateway_is_test,false)
+ and ((o.product_label='PEBISNIS DIGITAL TELEGRAM' and not exists(select 1 from public.pd_pro_order x where x.order_id=o.id))
+ or exists(select 1 from public.pd_pro_order x join public.pd_membership m on m.user_id=x.buyer_id and m.workspace_id=x.workspace_id
+ where x.order_id=o.id and x.buyer_id=o.user_id and x.workspace_id=o.workspace_id and x.outcome='ACTIVATED' and x.refunded_at is null and m.tier='PRO')));
+$;
 commit;
