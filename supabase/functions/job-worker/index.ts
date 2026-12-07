@@ -1,3 +1,4 @@
+import { requestMentor } from "../_shared/pd-mentor.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.112.2";
 import {
   Drawables,
@@ -595,7 +596,7 @@ async function telegramSendPhotoBytes(
   form.set("caption", body.caption);
   if (body.parse_mode) form.set("parse_mode", body.parse_mode);
   form.set("reply_markup", JSON.stringify(body.reply_markup));
-  form.set("photo", new Blob([photo], { type: "image/png" }), "qris-pebisnis-digital-telegram.png");
+  form.set("photo", new Blob([new Uint8Array(photo)], { type: "image/png" }), "qris-pebisnis-digital-telegram.png");
 
   let response: Response;
   try {
@@ -1513,7 +1514,7 @@ async function processCommentUpdate(
     return true;
   } catch (error) {
     const telegramError = error instanceof TelegramApiError ? error : null;
-    if (telegramError?.code === 403 || /blocked|chat not found/i.test(telegramError?.description ?? "")) {
+    if (telegramError && (telegramError.code === 403 || /blocked|chat not found/i.test(telegramError.description ?? ""))) {
       await supabase.rpc("set_telegram_contact_status", { p_user_id: user.id, p_contact_status: telegramError.code === 403 ? "BLOCKED" : "CHAT_NOT_FOUND" });
       const reply = await sendCommentReply(runtime.bot_token, discussionChatId, message.message_id, rule.start_required_reply, runtime.bot_username, botNotifications.open_bot_button_text);
       await supabase.from("comment_claims").update({ status: "BLOCKED", public_reply_message_id: reply.message_id, failure_code: `TELEGRAM_${telegramError.code}` }).eq("id", claim.id);
@@ -1666,6 +1667,118 @@ async function processCheckoutRequest(
   }
 }
 
+// PRO features remain disabled unless the staged SQL and runtime flag are installed.
+const pdProRuntime = Deno.env.get("PD_PRO_RUNTIME") === "true";
+const pdOrderLabel = "PEBISNIS.DIGITAL PRO";
+
+async function sendPdAffiliate(token: string, chatId: number, userId: string, deliveryId: string) {
+  const result = await supabase.rpc("pd_affiliate_summary",{p_user_id:userId});
+  if (result.error || !result.data) throw new Error("PD_AFFILIATE_READ_FAILED");
+  const a = result.data;
+  const me = await telegramCall<{username?:string}>(token,"getMe",{});
+  if (!me.username || !/^[A-Za-z0-9_]+$/.test(me.username)) throw new Error("PD_BOT_USERNAME_MISSING");
+  const link = "https://t.me/"+me.username+"?start=ref_"+a.referral_code;
+  await sendReservedText(token,chatId,deliveryId,
+    ["AFFILIATE PEBISNIS.DIGITAL","Membership: "+a.tier,"Komisi: "+a.rate+"%",
+    "Link ajak teman: "+link,"Referral: "+a.referrals,"Referral PRO: "+a.pro_referrals,
+    "Komisi pending: "+formatRupiah(Number(a.pending_idr)),
+    "Komisi tersedia: "+formatRupiah(Number(a.available_idr)),
+    "Komisi cair: "+formatRupiah(Number(a.paid_idr)),
+    "Ketik /cairkan untuk permintaan pencairan.","Ketik /pro untuk informasi upgrade."].join("\n"));
+}
+
+async function processPdCheckout(token:string,chatId:number,userId:string,deliveryId:string) {
+  const result = await supabase.rpc("pd_create_pro_order",{p_user_id:userId});
+  if(result.error) {
+    if(/PRO_CHECKOUT_DISABLED/.test(result.error.message??"")) {
+      await sendReservedText(token,chatId,deliveryId,"Pendaftaran PRO belum dibuka."); return;
+    }
+    throw new Error("PD_ORDER_CREATE_FAILED");
+  }
+  const data=result.data;
+  if(data?.status==="LEGACY_ENTITLEMENT_REVIEW") {await sendReservedText(token,chatId,deliveryId,"Kamu sudah pernah membeli akses materi. Ketik AKSES untuk membukanya. Hubungi admin terkait status PRO; tidak perlu bayar ulang sekarang.");return;}
+  if(data?.status==="ALREADY_PRO") {await sendReservedText(token,chatId,deliveryId,"Kamu sudah PRO. Ketik AKSES untuk membuka seluruh materi.");return;}
+  if(data?.status!=="PENDING_PAYMENT"||!data.order_id) {
+    await sendReservedText(token,chatId,deliveryId,"Ada transaksi sebelumnya yang perlu diperiksa admin. Jangan melakukan pembayaran kedua.");return;
+  }
+  const {data:row,error}=await supabase.from("purchase_orders").select("*").eq("id",data.order_id).eq("user_id",userId).single();
+  if(error||!row||row.product_label!==pdOrderLabel) throw new Error("PD_ORDER_READ_FAILED");
+  let order=row as PurchaseOrder;
+  if(!order.gateway_transaction_id) {
+    const configResult=await supabase.rpc("internal_get_buatqris_configuration");
+    const config=configResult.data as BuatQrisRuntimeConfig|null;
+    if(configResult.error||!config?.enabled||config.mode!=="LIVE") {
+      await sendReservedText(token,chatId,deliveryId,"Pembayaran PRO belum siap. Silakan hubungi admin.");return;
+    }
+    const claim=await supabase.from("pd_pro_order").update({gateway_claimed_at:new Date().toISOString()})
+      .eq("order_id",order.id).is("gateway_claimed_at",null).select("order_id").maybeSingle();
+    if(claim.error)throw new Error("PD_GATEWAY_CLAIM_FAILED");
+    if(!claim.data) {
+      await sendReservedText(token,chatId,deliveryId,"Tagihan sedang disiapkan atau perlu diperiksa admin. Jangan membayar dua kali.");return;
+    }
+    const settings={...DEFAULT_CHECKOUT,...((await getSetting<Partial<CheckoutSettings>>("bot.checkout"))??{}),buatqris_enabled:true,manual_enabled:false};
+    try{order=await ensureBuatQrisTransaction(order,settings);}
+    catch{
+      // The provider may already have created an invoice. Never retry automatically.
+      await sendReservedText(token,chatId,deliveryId,"Pembuatan tagihan belum terkonfirmasi. Hubungi admin untuk pengecekan.");return;
+    }
+  }
+  if(order.gateway_is_test||Number(order.gateway_requested_amount_idr)!==Number(data.amount_idr)||!order.gateway_payment_url||!/^https:\/\//i.test(order.gateway_payment_url)) {
+    await sendReservedText(token,chatId,deliveryId,"Tagihan perlu diperiksa admin sebelum pembayaran.");return;
+  }
+  await sendReservedText(token,chatId,deliveryId,
+    "PEBISNIS.DIGITAL PRO\nSekali bayar: "+formatRupiah(Number(data.amount_idr))+
+    "\nAkses 365 materi dan komisi affiliate 50%.\nBayar melalui QRIS: "+escapeTelegramHtml(order.gateway_payment_url)+
+    "\nSetelah pembayaran terverifikasi, ketik AKSES.");
+}
+
+async function processPdMentor(token:string,chatId:number,userId:string,deliveryId:string,requestKey:string,command:string,value:string) {
+  if(command==="profil"||command==="progres"||command==="resetmentor"){
+    const field=command==="profil"?"GOAL":command==="progres"?"PROGRESS":"RESET";
+    if(field!=="RESET"&&!value.trim()) {
+      await sendReservedText(token,chatId,deliveryId,field==="GOAL"?"Ketik /profil tujuan bisnismu. Contoh: /profil belajar jualan affiliate.":"Ketik /progres apa yang sudah kamu kerjakan.");return;
+    }
+    const result=await supabase.rpc("pd_mentor_note",{p_user:userId,p_field:field,p_value:value.slice(0,field==="GOAL"?500:1000)});
+    if(result.error||!result.data)throw Error("PD_MENTOR_NOTE_FAILED");
+    await sendReservedText(token,chatId,deliveryId,field==="RESET"?"Catatan profil dan isi konsultasi pada sistem mentor sudah dibersihkan.":"Catatan bisnismu tersimpan.");return;
+  }
+  if(command==="mentor"&&!value.trim()){
+    await sendReservedText(token,chatId,deliveryId,"MENTOR BISNIS AI\nKetik /mentor pertanyaanmu, /misi untuk ide praktik, /profil untuk tujuan bisnis, /progres untuk catatan perkembangan, atau /resetmentor untuk menghapus catatan. Konsultasi khusus PRO dengan kuota aktif. Jangan kirim kata sandi, data rekening, atau informasi sensitif.");return;
+  }
+  if(!Deno.env.get("PD_HERMES_BRIDGE_URL")||!Deno.env.get("PD_HERMES_BRIDGE_TOKEN")){
+    await sendReservedText(token,chatId,deliveryId,"Mentor AI belum tersedia. Silakan gunakan materi harian dulu.");return;
+  }
+  const kind=command==="misi"?"MISSION":"QUESTION";
+  const question=(kind==="MISSION"?"Buat satu misi praktik bisnis yang sesuai progres saya hari ini. "+value:value).trim().slice(0,1000);
+  const r=await supabase.rpc("pd_mentor_reserve",{p_user:userId,p_key:requestKey,p_kind:kind,p_question:question});
+  if(r.error||!r.data)throw Error("PD_MENTOR_RESERVATION_FAILED");
+  const row=r.data;
+  if(row.status==="DONE"&&typeof row.answer==="string"){
+    await sendReservedText(token,chatId,deliveryId,escapeTelegramHtml(row.answer));return;
+  }
+  if(row.status!=="RESERVED"){
+    const message=row.status==="NO_ENTITLEMENT"?"Konsultasi AI khusus PRO dengan masa mentor aktif.":row.status==="LIMIT_REACHED"?"Kuota konsultasi hari ini habis. Kuota diperbarui pukul 00.00 WIB.":row.status==="DISABLED"?"Mentor belum diaktifkan.":"Konsultasi ini sedang diproses atau perlu diperiksa.";
+    await sendReservedText(token,chatId,deliveryId,message);return;
+  }
+  let answer:string;
+  try{
+    const [profile,history,lessons]=await Promise.all([
+      supabase.from("pd_mentor_profile").select("goal,progress").eq("user_id",userId).maybeSingle(),
+      supabase.from("pd_mentor_request").select("question,answer").eq("user_id",userId).eq("status","DONE").not("answer","is",null).order("created_at",{ascending:false}).limit(3),
+      supabase.rpc("pd_mentor_lessons",{p_user:userId,p_query:question})
+    ]);
+    if(profile.error||history.error||lessons.error)throw Error("PD_MENTOR_CONTEXT_FAILED");
+    answer=await requestMentor({id:row.id,kind,question,context:{goal:profile.data?.goal??"",progress:profile.data?.progress??"",history:history.data??[],lessons:lessons.data??[]}});
+  }catch{
+    await supabase.from("pd_mentor_request").update({status:"FAILED",completed_at:new Date().toISOString()}).eq("id",row.id).eq("user_id",userId).eq("status","PROCESSING");
+    await sendReservedText(token,chatId,deliveryId,"Mentor sedang tidak tersedia. Permintaan ini tercatat; hubungi admin jika kuota perlu diperiksa.");return;
+  }
+  const saved=await supabase.from("pd_mentor_request").update({status:"DONE",answer,completed_at:new Date().toISOString()}).eq("id",row.id).eq("user_id",userId).eq("status","PROCESSING").select("id").maybeSingle();
+  if(saved.error)throw Error("PD_MENTOR_SAVE_FAILED");
+  if(!saved.data){await sendReservedText(token,chatId,deliveryId,"Konsultasi tidak dilanjutkan.");return;}
+  await sendReservedText(token,chatId,deliveryId,escapeTelegramHtml(answer)+"\n\nSisa kuota hari ini: "+row.remaining);
+}
+
 async function processTelegramUpdate(job: Record<string, unknown>, controls: EmergencyControls) {
   const updateRowId = String(job.entity_id ?? "");
   const { data: row, error } = await supabase.from("telegram_updates")
@@ -1708,10 +1821,35 @@ async function processTelegramUpdate(job: Record<string, unknown>, controls: Eme
   const callbackAction = callback?.data ?? null;
   const proofUploadOrderId = paymentProofUploadOrderId(callbackAction);
   const checkoutRequested = buy || callbackAction === "checkout:create";
-  if (!libraryRequested && !start.isStart && !subscribe && !checkoutRequested && !proofCandidate && !proofUploadOrderId && callbackAction !== "onboarding:check" && callbackAction !== "broadcast:unsubscribe") return;
+  let pdWorkspaceEnabled = false;
+  if(pdProRuntime) {
+    const scope=await supabase.from("pd_pro_settings").select("workspace_id").eq("workspace_id",workspaceId).maybeSingle();
+    if(scope.error)throw new Error("PD_WORKSPACE_LOOKUP_FAILED");
+    pdWorkspaceEnabled=Boolean(scope.data);
+  }
+  const pdAffiliateRequested = pdWorkspaceEnabled && /^\/?affiliate(?:@[A-Za-z0-9_]+)?$/i.test(update.message?.text?.trim() ?? "");
+  const pdMentorCommand = pdWorkspaceEnabled && Deno.env.get("PD_MENTOR_RUNTIME")==="true" ? (update.message?.text?.trim().match(/^\/(mentor|misi|profil|progres|resetmentor)(?:@[A-Za-z0-9_]+)?(?:\s+([\s\S]*))?$/i)??null) : null;
+  const pdPayoutOrder = pdWorkspaceEnabled ? (update.message?.text?.trim().match(/^\/cairkan(?:@[A-Za-z0-9_]+)?\s+([0-9a-f-]{36})$/i)?.[1] ?? null) : null;
+  const pdPayoutList = pdWorkspaceEnabled && /^\/cairkan(?:@[A-Za-z0-9_]+)?$/i.test(update.message?.text?.trim() ?? "");
+  const pdClosingCommand = pdWorkspaceEnabled && Deno.env.get("PD_CLOSING_RUNTIME")==="true" ? (update.message?.text?.trim().match(/^\/(infopro|ingatkanpro|stoppro|upgrade)(?:@[A-Za-z0-9_]+)?$/i)?.[1]?.toLowerCase()??null) : null;
+  const pdProRequested = pdWorkspaceEnabled && /^\/?pro(?:@[A-Za-z0-9_]+)?$/i.test(update.message?.text?.trim() ?? "");
+  if (!pdClosingCommand && !pdMentorCommand && !pdPayoutList && !pdPayoutOrder && !pdAffiliateRequested && !pdProRequested && !libraryRequested && !start.isStart && !subscribe && !checkoutRequested && !proofCandidate && !proofUploadOrderId && callbackAction !== "onboarding:check" && callbackAction !== "broadcast:unsubscribe") return;
 
   const userId = await registerUser(workspaceId, identity, chat.id);
-  const responseKey = libraryRequested ? "command:member-library" : start.isStart
+  if(pdWorkspaceEnabled) {
+    const rawCode=start.parameter?.match(/^ref_([0-9a-f]{32})$/i)?.[1]?.toLowerCase()??null;
+    const campaignCode=Deno.env.get("PD_GROWTH_RUNTIME")==="true" ? start.parameter?.match(/^camp_([0-9a-f]{32})$/i)?.[1]?.toLowerCase()??null : null;
+    const reg=campaignCode
+      ? await supabase.rpc("pd_growth_register",{p_user:userId,p_campaign_code:campaignCode})
+      : await supabase.rpc("pd_register_member",{p_user_id:userId,p_referral_code:rawCode});
+    if(reg.error) {
+      if(rawCode&&/INVALID_REFERRAL/.test(reg.error.message??"")) {
+        const fallback=await supabase.rpc("pd_register_member",{p_user_id:userId,p_referral_code:null});
+        if(fallback.error)throw new Error("PD_MEMBER_REGISTER_FAILED");
+      } else throw new Error("PD_MEMBER_REGISTER_FAILED");
+    }
+  }
+  const responseKey = pdClosingCommand ? "command:pd-closing:"+pdClosingCommand : pdMentorCommand ? "command:pd-mentor:"+pdMentorCommand[1].toLowerCase() : pdPayoutOrder ? "command:pd-payout:"+pdPayoutOrder : pdPayoutList ? "command:pd-payout-list" : pdAffiliateRequested ? "command:pd-affiliate" : pdProRequested ? "command:pd-pro" : libraryRequested ? "command:member-library" : start.isStart
     ? `start:${start.parameter ?? "home"}`
     : subscribe
       ? "command:subscribe"
@@ -1728,7 +1866,61 @@ async function processTelegramUpdate(job: Record<string, unknown>, controls: Eme
   if (callback?.id) await telegramCall<true>(token, "answerCallbackQuery", { callback_query_id: callback.id });
   if (!delivery.shouldSend) return;
 
+  if(pdClosingCommand) {
+    if(pdClosingCommand==="upgrade") {
+      if(!controls.checkout_enabled){await sendReservedText(token,chat.id,delivery.id,"Pendaftaran sedang dijeda.");return;}
+      await processPdCheckout(token,chat.id,userId,delivery.id);return;
+    }
+    const event=pdClosingCommand==="infopro"?"INTEREST":pdClosingCommand==="ingatkanpro"?"OPT_IN":"OPT_OUT";
+    const r=await supabase.rpc("pd_closing_event",{p_user:userId,p_event:event});
+    if(r.error)throw Error("PD_CLOSING_EVENT_FAILED");
+    if(event==="INTEREST"){
+      const s=await supabase.rpc("pd_affiliate_summary",{p_user_id:userId});
+      if(s.error||!s.data)throw Error("PD_PRO_INFO_FAILED");
+      const a=s.data;
+      await sendReservedText(token,chat.id,delivery.id,
+        "PEBISNIS.DIGITAL PRO\nAkses 365 materi sekaligus. Komisi affiliate saat ini "+a.rate+"%.\nHarga PRO: "+formatRupiah(Number(a.price_idr))+
+        "\nKetik /upgrade jika ingin membuat tagihan. Tidak wajib upgrade untuk menjadi affiliate.\nJika ingin maksimal dua pengingat dalam tiga hari, ketik /ingatkanpro. Berhenti: /stoppro.");
+      return;
+    }
+    const message=r.data?.status==="OPTED_IN"?"Pengingat PRO diaktifkan. Maksimal dua pengingat, berhenti kapan saja dengan /stoppro.":r.data?.status==="OPTED_OUT"?"Pengingat PRO dinonaktifkan. Materi gratis tetap dapat diakses.":r.data?.status==="ALREADY_PRO"?"Kamu sudah PRO. Ketik AKSES.":r.data?.status==="DISABLED"?"Pengingat belum tersedia.":"Pengingat sudah pernah dijadwalkan. Tidak ada jadwal baru.";
+    await sendReservedText(token,chat.id,delivery.id,message);return;
+  }
+  if(pdMentorCommand) {
+    await processPdMentor(token,chat.id,userId,delivery.id,updateRowId,pdMentorCommand[1].toLowerCase(),pdMentorCommand[2]??"");return;
+  }
+  if(pdPayoutOrder) {
+    const r=await supabase.rpc("pd_request_payout",{p_user_id:userId,p_order_id:pdPayoutOrder});
+    if(r.error){await sendReservedText(token,chat.id,delivery.id,"Komisi belum tersedia atau order tidak valid.");return;}
+    await sendReservedText(token,chat.id,delivery.id,"Permintaan pencairan: "+formatRupiah(Number(r.data?.amount_idr))+"\nStatus: "+r.data?.status+"\nAdmin akan memeriksa. Jangan kirim data rekening di grup.");
+    return;
+  }
+  if(pdPayoutList) {
+    const r=await supabase.from("pd_commission").select("order_id,commission_idr").eq("affiliate_id",userId).eq("workspace_id",workspaceId).eq("status","AVAILABLE").order("recorded_at",{ascending:true}).limit(10);
+    if(r.error)throw new Error("PD_PAYOUT_LIST_FAILED");
+    const lines=(r.data??[]).map(c=>formatRupiah(Number(c.commission_idr))+"\n/cairkan "+c.order_id);
+    await sendReservedText(token,chat.id,delivery.id,lines.length?"Pilih komisi untuk dicairkan (salin perintah):\n\n"+lines.join("\n\n"):"Belum ada komisi yang tersedia untuk dicairkan.");
+    return;
+  }
+  if(pdAffiliateRequested) {await sendPdAffiliate(token,chat.id,userId,delivery.id);return;}
+  if(pdProRequested) {
+    if(Deno.env.get("PD_CLOSING_RUNTIME")==="true"){
+      const r=await supabase.rpc("pd_closing_event",{p_user:userId,p_event:"INTEREST"});
+      if(r.error)throw Error("PD_INTEREST_FAILED");
+      await sendReservedText(token,chat.id,delivery.id,"Kenali dulu fasilitas PRO dengan /infopro. Jika sudah siap membeli, ketik /upgrade.");return;
+    }
+    if(!controls.checkout_enabled){await sendReservedText(token,chat.id,delivery.id,"Pendaftaran sedang dijeda.");return;}
+    await processPdCheckout(token,chat.id,userId,delivery.id);return;
+  }
+
   if (libraryRequested) {
+    if(pdWorkspaceEnabled) {
+      const {data:pro,error:proError}=await supabase.from("pd_pro_order")
+        .select("order_id").eq("workspace_id",workspaceId).eq("buyer_id",userId).eq("outcome","ACTIVATED").order("settled_at",{ascending:false}).limit(1);
+      if(proError)throw new Error("PD_LIBRARY_ORDER_READ_FAILED");
+      const proUrl=pro?.[0]?.order_id?await issueMemberLibraryUrl(pro[0].order_id):null;
+      if(proUrl){await sendReservedText(token,chat.id,delivery.id,"Akses PRO aktif! Buka 365 materi: "+escapeTelegramHtml(proUrl)+"\nLink pribadi. Jangan dibagikan.");return;}
+    }
     const {data: orders,error: orderError}=await supabase.from("purchase_orders")
       .select("id").eq("workspace_id",workspaceId).eq("user_id",userId)
       .eq("status","PAID").eq("product_label","PEBISNIS DIGITAL TELEGRAM")
@@ -1773,6 +1965,13 @@ async function processTelegramUpdate(job: Record<string, unknown>, controls: Eme
   }
 
   if (checkoutRequested) {
+    if(pdWorkspaceEnabled) {
+      const pending=await supabase.from("purchase_orders").select("id")
+        .eq("user_id",userId).eq("workspace_id",workspaceId).eq("product_label",pdOrderLabel)
+        .in("status",["PENDING_PAYMENT","PENDING_VERIFICATION"]).limit(1);
+      if(pending.error)throw new Error("PD_PENDING_ORDER_READ_FAILED");
+      if(pending.data?.length){await sendReservedText(token,chat.id,delivery.id,"Ada tagihan PRO yang masih aktif. Ketik /pro untuk melanjutkan.");return;}
+    }
     if (!controls.checkout_enabled) {
       const botNotifications = await getBotNotificationSettings();
       await sendReservedText(token, chat.id, delivery.id, botNotifications.checkout_paused_text);
@@ -1951,7 +2150,7 @@ async function processBroadcastRecipient(job: Record<string, unknown>) {
     await refreshBroadcastCampaign(recipient.campaign_id);
   } catch (error) {
     const telegramError = error instanceof TelegramApiError ? error : null;
-    if (telegramError?.code === 403 || /blocked|chat not found/i.test(telegramError?.description ?? "")) {
+    if (telegramError && (telegramError.code === 403 || /blocked|chat not found/i.test(telegramError.description ?? ""))) {
       await supabase.rpc("set_telegram_contact_status", { p_user_id: recipient.user_id, p_contact_status: telegramError.code === 403 ? "BLOCKED" : "CHAT_NOT_FOUND" });
       await supabase.from("broadcast_recipients").update({ status: "BLOCKED", failure_code: `TELEGRAM_${telegramError.code}`, updated_at: new Date().toISOString() }).eq("id", recipient.id);
       await refreshBroadcastCampaign(recipient.campaign_id);
@@ -1991,6 +2190,10 @@ async function processFollowUpStep(job: Record<string, unknown>) {
   if (automationError || !automation) throw new Error("FOLLOW_UP_AUTOMATION_NOT_FOUND");
   if (orderError || !orderData) throw new Error("FOLLOW_UP_ORDER_NOT_FOUND");
   let order = orderData as PurchaseOrder;
+  if(order.product_label===pdOrderLabel) {
+    await supabase.from("follow_up_enrollments").update({status:"CANCELLED",failure_code:"PD_PRO_SEPARATE_FLOW",completed_at:new Date().toISOString()}).eq("id",enrollment.id);
+    return;
+  }
   if (automation.status !== "ACTIVE" || order.status !== "PENDING_PAYMENT") {
     await supabase.from("follow_up_enrollments").update({
       status: "CANCELLED",
@@ -2059,7 +2262,7 @@ async function processFollowUpStep(job: Record<string, unknown>) {
     if (queued.error && queued.error.code !== "23505") throw new OutcomeUnknownError("FOLLOW_UP_SENT_BUT_NEXT_JOB_SAVE_FAILED");
   } catch (error) {
     const telegramError = error instanceof TelegramApiError ? error : null;
-    if (telegramError?.code === 403 || /blocked|chat not found/i.test(telegramError?.description ?? "")) {
+    if (telegramError && (telegramError.code === 403 || /blocked|chat not found/i.test(telegramError.description ?? ""))) {
       await supabase.rpc("set_telegram_contact_status", { p_user_id: enrollment.user_id, p_contact_status: telegramError.code === 403 ? "BLOCKED" : "CHAT_NOT_FOUND" });
       await supabase.from("follow_up_enrollments").update({ status: "BLOCKED", failure_code: `TELEGRAM_${telegramError.code}` }).eq("id", enrollment.id);
       return;
@@ -2090,6 +2293,11 @@ async function processPurchaseAccess(job: Record<string, unknown>) {
   if (orderError || !orderData) throw new Error("PURCHASE_ORDER_NOT_FOUND");
   const order = orderData as PurchaseOrder;
   if (order.status !== "PAID") return;
+  if(order.product_label===pdOrderLabel) {
+    if(!pdProRuntime)throw new Error("PD_RUNTIME_DISABLED");
+    const result=await supabase.rpc("pd_settle_pro_order",{p_order_id:order.id});
+    if(result.error||result.data?.status!=="ACTIVATED")throw new Error("PD_PAYMENT_REQUIRES_REVIEW");
+  }
   if (order.access_delivery_status === "SENT" && order.access_message_id) return;
   if (order.access_delivery_status === "OUTCOME_UNKNOWN") throw new OutcomeUnknownError("PURCHASE_ACCESS_REQUIRES_REVIEW");
 
@@ -2103,6 +2311,7 @@ async function processPurchaseAccess(job: Record<string, unknown>) {
     text: renderPersonalizedText(notificationSettings.paid_order_text.trim(), identity, order),
   };
   const libraryUrl = await issueMemberLibraryUrl(order.id);
+  if(order.product_label===pdOrderLabel&&!libraryUrl)throw new Error("PD_LIBRARY_ACCESS_NOT_READY");
   if (libraryUrl) {
     body.text = String(body.text) + "\n\n365 materi langsung terbuka. Link pribadi berlaku 30 hari. Ketik AKSES di bot untuk meminta link baru.";
     body.reply_markup = { inline_keyboard: [[{ text: "Buka 365 Materi", url: libraryUrl }]] };
@@ -2122,7 +2331,7 @@ async function processPurchaseAccess(job: Record<string, unknown>) {
     if (saved.error) throw new OutcomeUnknownError("PURCHASE_ACCESS_SENT_BUT_SAVE_FAILED");
   } catch (error) {
     const telegramError = error instanceof TelegramApiError ? error : null;
-    if (telegramError?.code === 403 || /blocked|chat not found/i.test(telegramError?.description ?? "")) {
+    if (telegramError && (telegramError.code === 403 || /blocked|chat not found/i.test(telegramError.description ?? ""))) {
       await supabase.rpc("set_telegram_contact_status", { p_user_id: order.user_id, p_contact_status: telegramError.code === 403 ? "BLOCKED" : "CHAT_NOT_FOUND" });
       await supabase.from("purchase_orders").update({ access_delivery_status: "BLOCKED", access_failure_code: `TELEGRAM_${telegramError.code}` }).eq("id", order.id);
       return;
@@ -2171,7 +2380,7 @@ async function processPaymentProofRejection(job: Record<string, unknown>) {
     if (saved.error) throw new OutcomeUnknownError("PAYMENT_PROOF_NOTICE_SENT_BUT_SAVE_FAILED");
   } catch (sendError) {
     const telegramError = sendError instanceof TelegramApiError ? sendError : null;
-    if (telegramError?.code === 403 || /blocked|chat not found/i.test(telegramError?.description ?? "")) {
+    if (telegramError && (telegramError.code === 403 || /blocked|chat not found/i.test(telegramError.description ?? ""))) {
       await supabase.rpc("set_telegram_contact_status", { p_user_id: order.user_id, p_contact_status: telegramError.code === 403 ? "BLOCKED" : "CHAT_NOT_FOUND" });
       await supabase.from("payment_proofs").update({ review_notice_status: "BLOCKED", review_notice_failure_code: `TELEGRAM_${telegramError.code}` }).eq("id", proof.id);
       return;
@@ -2243,7 +2452,7 @@ async function processPurchaseOrderExpiry(job: Record<string, unknown>) {
     if (saved.error) throw new OutcomeUnknownError("ORDER_EXPIRY_NOTICE_SENT_BUT_SAVE_FAILED");
   } catch (error) {
     const telegramError = error instanceof TelegramApiError ? error : null;
-    if (telegramError?.code === 403 || /blocked|chat not found/i.test(telegramError?.description ?? "")) {
+    if (telegramError && (telegramError.code === 403 || /blocked|chat not found/i.test(telegramError.description ?? ""))) {
       await supabase.rpc("set_telegram_contact_status", {
         p_user_id: order.user_id,
         p_contact_status: telegramError?.code === 403 ? "BLOCKED" : "CHAT_NOT_FOUND",
@@ -2430,7 +2639,7 @@ async function processCommentClaimExpiry(job: Record<string, unknown>) {
     if (completed.error) throw new Error("COMMENT_EXPIRY_COMPLETE_SAVE_FAILED");
   } catch (error) {
     const telegramError = error instanceof TelegramApiError ? error : null;
-    if (telegramError?.code === 403 || /blocked|chat not found/i.test(telegramError?.description ?? "")) {
+    if (telegramError && (telegramError.code === 403 || /blocked|chat not found/i.test(telegramError.description ?? ""))) {
       await supabase.rpc("set_telegram_contact_status", {
         p_user_id: claim.user_id,
         p_contact_status: telegramError?.code === 403 ? "BLOCKED" : "CHAT_NOT_FOUND",
@@ -2485,7 +2694,7 @@ async function processCustomerOrderStatusNotification(job: Record<string, unknow
     if (saved.error) throw new OutcomeUnknownError("CUSTOMER_ORDER_NOTIFICATION_SENT_BUT_SAVE_FAILED");
   } catch (error) {
     const telegramError = error instanceof TelegramApiError ? error : null;
-    if (telegramError?.code === 403 || /blocked|chat not found/i.test(telegramError?.description ?? "")) {
+    if (telegramError && (telegramError.code === 403 || /blocked|chat not found/i.test(telegramError.description ?? ""))) {
       await supabase.rpc("set_telegram_contact_status", { p_user_id: order.user_id, p_contact_status: telegramError.code === 403 ? "BLOCKED" : "CHAT_NOT_FOUND" });
       await supabase.from("customer_order_notification_deliveries").update({ status: "BLOCKED", failure_code: `TELEGRAM_${telegramError.code}` }).eq("id", delivery.id);
       return;
@@ -2583,7 +2792,7 @@ async function processAdminNotification(job: Record<string, unknown>) {
     if (saved.error) throw new OutcomeUnknownError("ADMIN_NOTIFICATION_SENT_BUT_SAVE_FAILED");
   } catch (error) {
     const telegramError = error instanceof TelegramApiError ? error : null;
-    if (telegramError?.code === 403 || /blocked|chat not found/i.test(telegramError?.description ?? "")) {
+    if (telegramError && (telegramError.code === 403 || /blocked|chat not found/i.test(telegramError.description ?? ""))) {
       await supabase.from("admin_notification_deliveries").update({ status: "BLOCKED", failure_code: `TELEGRAM_${telegramError?.code ?? 0}` }).eq("id", delivery.id);
       return;
     }
