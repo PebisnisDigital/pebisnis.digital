@@ -95,10 +95,10 @@ export function AccessFeed({ config }: { config: SupabasePublicConfig | null }) 
       if (fragment && /^[0-9a-f]{64}$/.test(fragment)) sessionStorage.setItem("pd-member-token", fragment);
     } catch {}
     if (fragment) window.history.replaceState(null, "", window.location.pathname + window.location.search);
-    const validToken = /^[0-9a-f]{64}$/.test(token);
+    if (!/^[0-9a-f]{64}$/.test(token)) { setAccess("locked"); return; }
     if (!config) { setAccess("error"); return; }
     void fetch(config.url + "/functions/v1/member-library", {
-      method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify(validToken ? {token} : {preview:true}), cache:"no-store",
+      method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({token}), cache:"no-store",
     }).then(async response => {
       if (cancelled) return;
       if (response.status === 401 || response.status === 403) {
@@ -184,7 +184,7 @@ export function AccessFeed({ config }: { config: SupabasePublicConfig | null }) 
     <BrandAvatar /><h1>PEBISNIS.DIGITAL</h1><h2>{access==="loading"?"Memeriksa akses...":access==="error"?"Koneksi sedang bermasalah":"Khusus pembeli"}</h2>
     <p>{access==="loading"?"Sebentar, materi sedang disiapkan.":access==="error"?"Coba buka ulang halaman ini.":"Buka magic link dari chat pribadi bot. Jika belum punya link atau sudah kedaluwarsa, ketik AKSES di bot Telegram."}</p>
     {access==="error" && <button onClick={()=>window.location.reload()}>Coba lagi</button>}
-    <p>365 episode · Tanpa password</p>
+    <p>365 episode · Tanpa password</p><a href="https://t.me/pebisnis_digital_bot" target="_blank" rel="noopener noreferrer" style={{display:"inline-block",marginTop:12,padding:"12px 20px",background:"#ffd842",color:"#111",borderRadius:8,fontWeight:800}}>Buka Bot Telegram</a>
   </section></main></div>;
   return (
     <div className="ig-akses">
@@ -204,7 +204,7 @@ export function AccessFeed({ config }: { config: SupabasePublicConfig | null }) 
             <div className="ig-stats">
               <span><b>{episodes.length}</b> postingan</span>
               <span><b>4</b> pilar belajar</span>
-              <span><b>Preview</b> terbuka</span>
+              <span><b>Member</b> aktif</span>
             </div>
             <div className="ig-bio">
               <strong>PEBISNIS DIGITAL</strong>
