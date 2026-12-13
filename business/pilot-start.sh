@@ -1,11 +1,13 @@
 #!/bin/sh
 set -eu
-test "$(printenv BP_PILOT_APP)" = 1
-test "$(printenv RAILWAY_VOLUME_MOUNT_PATH)" = /pilot-private
-test -f /pilot-private/runtime.env
-test ! -L /pilot-private/runtime.env
-test -z "$(printenv BP_TEMP_ROOT_PASSWORD || true)"
+if [ "${BP_PILOT_APP:-}" != 1 ]; then echo "PILOT_START_REFUSED: app flag"; exit 1; fi
+if [ "${RAILWAY_VOLUME_MOUNT_PATH:-}" != /pilot-private ]; then echo "PILOT_START_REFUSED: volume"; exit 1; fi
+if [ ! -f /pilot-private/runtime.env ]; then echo "PILOT_START_REFUSED: config missing"; exit 1; fi
+if [ -L /pilot-private/runtime.env ]; then echo "PILOT_START_REFUSED: config symlink"; exit 1; fi
+if [ "${BP_TEMP_ROOT_PASSWORD:-DISABLED}" != DISABLED ]; then echo "PILOT_START_REFUSED: root variable"; exit 1; fi
+if [ ! -f /pilot-private/runtime.env ] || [ -L /pilot-private/runtime.env ]; then echo "PILOT_START_REFUSED: config invalid"; exit 1; fi
 . /pilot-private/runtime.env
+echo "PILOT_START_CONFIG_LOADED"
 export BP_PILOT_APP=1
 export BP_PILOT_WORKER=1
 export PORT=80
