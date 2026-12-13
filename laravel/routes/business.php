@@ -39,3 +39,7 @@ Route::get('/admin/aktivasi',[\App\Http\AdminActivation::class,'form'])->name('b
 Route::post('/admin/aktivasi',[\App\Http\AdminActivation::class,'activate'])->middleware('throttle:5,1');
 
 Route::post('/admin/bisnis/edit',[\App\Http\CentralProducts::class,'editBusiness'])->middleware('throttle:15,1');
+
+Route::post('/admin/mitra',[\App\Http\PartnerAdmin::class,'save'])->middleware('throttle:10,1');
+Route::get('/admin/mitra/{id}/edit',[\App\Http\PartnerAdmin::class,'edit'])->whereUuid('id');
+Route::post('/admin/mitra/{id}',[\App\Http\PartnerAdmin::class,'save'])->whereUuid('id')->middleware('throttle:10,1');

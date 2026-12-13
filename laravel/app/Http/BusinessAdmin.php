@@ -90,6 +90,7 @@ final class BusinessAdmin{
    }
   }
   if(in_array($tab,['materi','tambah','lisensi'],true))$data['catalogs']=DB::table('bp_catalog as c')->where('c.id',SingleProduct::ID)->select('c.id','c.title','c.status','c.expected_episodes')->selectSub(DB::table('bp_episode as e')->whereColumn('e.catalog_id','c.id')->selectRaw('COUNT(DISTINCT episode)'),'imported')->selectSub(DB::table('bp_episode_current as p')->whereColumn('p.catalog_id','c.id')->selectRaw('COUNT(*)'),'published')->orderBy('c.title')->get();
+  if($tab==='tambah')$data+=\App\Support\Business\PartnerProfile::form(null);
   if($tab==='materi'){
    $id=$r->query('katalog',SingleProduct::ID);if($id!==null){abort_unless(is_string($id)&&Str::isUuid($id)&&$data['catalogs']->contains('id',$id),404);
     $data['episodes']=DB::table('bp_episode as e')->where('e.catalog_id',$id)->whereNotExists(function($q){$q->selectRaw('1')->from('bp_episode as n')->whereColumn('n.catalog_id','e.catalog_id')->whereColumn('n.episode','e.episode')->whereColumn('n.revision','>','e.revision');})->orderBy('e.episode')->get(['e.episode','e.title','e.pillar','e.revision','e.published_at']);
