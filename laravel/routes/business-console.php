@@ -19,3 +19,8 @@ Artisan::command('business:notify-tick {business} {--fail}',function(){
  $id=$this->argument('business');if(!is_string($id)||!Str::isUuid($id))return 1;
  $this->line(json_encode(\App\Support\Business\Notifications::tick($id,null,(bool)$this->option('fail')),JSON_THROW_ON_ERROR));return 0;
 })->purpose('Explicit notification sandbox tick; no outbound transport');
+
+Artisan::command('business:campaign-tick {business} {--fail}',function(){
+ $id=$this->argument('business');if(!is_string($id)||!Str::isUuid($id))return 1;
+ $this->line(json_encode(\App\Support\Business\Campaigns::tick($id,null,(bool)$this->option('fail')),JSON_THROW_ON_ERROR));return 0;
+})->purpose('Explicit campaign sandbox tick; no outbound transport');

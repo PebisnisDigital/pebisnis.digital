@@ -95,3 +95,10 @@ Route::post('/admin/mitra/{id}/redaksi/confirm',[\App\Http\MessageTemplateAdmin:
 Route::get('/admin/mitra/{id}/notifikasi',[\App\Http\NotificationAdmin::class,'page'])->whereUuid('id');
 Route::post('/admin/mitra/{id}/notifikasi/setting',[\App\Http\NotificationAdmin::class,'setting'])->whereUuid('id')->middleware('throttle:20,1');
 Route::post('/admin/mitra/{id}/notifikasi/tick',[\App\Http\NotificationAdmin::class,'tick'])->whereUuid('id')->middleware('throttle:6,1');
+
+Route::get('/admin/mitra/{id}/broadcast',[\App\Http\CampaignAdmin::class,'page'])->whereUuid('id');
+Route::post('/admin/mitra/{id}/broadcast',[\App\Http\CampaignAdmin::class,'draft'])->whereUuid('id')->middleware('throttle:6,1');
+Route::post('/admin/mitra/{id}/broadcast/confirm',[\App\Http\CampaignAdmin::class,'confirm'])->whereUuid('id')->middleware('throttle:6,1');
+Route::post('/admin/mitra/{id}/broadcast/{campaign}/cancel',[\App\Http\CampaignAdmin::class,'cancel'])->whereUuid(['id','campaign'])->middleware('throttle:6,1');
+Route::post('/admin/mitra/{id}/broadcast/setting',[\App\Http\CampaignAdmin::class,'setting'])->whereUuid('id')->middleware('throttle:6,1');
+Route::post('/admin/mitra/{id}/broadcast/tick',[\App\Http\CampaignAdmin::class,'tick'])->whereUuid('id')->middleware('throttle:6,1');
