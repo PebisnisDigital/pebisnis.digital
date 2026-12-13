@@ -52,3 +52,7 @@ Route::get('/admin/mitra/{id}/bot/{bot}/branding',[\App\Http\BrandingAdmin::clas
 Route::post('/admin/mitra/{id}/bot/{bot}/branding',[\App\Http\BrandingAdmin::class,'draft'])->whereUuid(['id','bot'])->middleware('throttle:6,1');
 Route::post('/admin/mitra/{id}/bot/{bot}/branding/confirm',[\App\Http\BrandingAdmin::class,'confirm'])->whereUuid(['id','bot'])->middleware('throttle:6,1');
 Route::get('/admin/mitra/{id}/bot/{bot}/branding/photo',[\App\Http\BrandingAdmin::class,'photo'])->whereUuid(['id','bot']);
+
+Route::get('/admin/mitra/{id}/harga',[\App\Http\PriceScheduleAdmin::class,'page'])->whereUuid('id')->name('bp.price.schedule');
+Route::post('/admin/mitra/{id}/harga',[\App\Http\PriceScheduleAdmin::class,'draft'])->whereUuid('id')->middleware('throttle:10,1');
+Route::post('/admin/mitra/{id}/harga/confirm',[\App\Http\PriceScheduleAdmin::class,'confirm'])->whereUuid('id')->middleware('throttle:10,1');

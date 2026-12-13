@@ -1,0 +1,17 @@
+<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Harga & Promo | V3</title><link rel="stylesheet" href="/admin.css"><link rel="stylesheet" href="/business.css"><script src="/price-countdown.js" defer></script></head><body><main class="workspace"><header class="topbar"><a href="/admin?menu={{ $business->kind==='FIRST_PARTY'?'saya':'mitra' }}&amp;bisnis={{ $business->id }}">Kembali ke bisnis</a><span>SUPERADMIN · SANDBOX</span></header>
+<section class="panel"><h1>Harga & Promo — {{ $business->name }}</h1><p>Produk pusat: Pebisnis Digital 365 episode. Tidak ada penjualan nyata.</p>
+@if(session('notice'))<p role="status">{{ session('notice') }}</p>@endif
+@foreach($errors->all() as $error)<p class="error">{{ $error }}</p>@endforeach
+<h2>Harga saat ini (uji)</h2><pre>{{ \App\Support\Business\PriceSchedule::text(['business'=>$business,'currency'=>$currency,'current'=>$current,'history'=>$history,'initial'=>$initial,'amount'=>$amount,'status'=>$status,'target'=>$target,'now'=>$now]) }}</pre>
+@if($target)<p id="price-countdown" data-target="{{ $target }}" data-now="{{ $now }}" role="status">Menghitung sisa waktu...</p><p><a href="/admin/mitra/{{ $business->id }}/harga">Perbarui harga</a></p>@endif
+@if($business->status==='DRAFT')
+<form method="post" action="/admin/mitra/{{ $business->id }}/harga">@csrf
+<div class="edit-grid"><label>Harga normal (Rp)<input type="number" name="normal" required min="1" max="999999999" value="{{ old('normal',$current->normal_amount??$initial) }}"></label>
+<label>Harga promo (Rp)<input type="number" name="promo" min="1" max="999999999" value="{{ old('promo') }}"></label>
+<label>Mulai promo ({{ $business->timezone }})<input type="datetime-local" name="start" value="{{ old('start') }}"></label><label>Akhir promo ({{ $business->timezone }})<input type="datetime-local" name="end" value="{{ old('end') }}"></label></div>
+<p>Isi harga promo dan kedua jadwal, atau kosongkan semuanya untuk menonaktifkan promo pada revisi baru. Harga awal profil digunakan sebagai nilai awal sampai revisi dikonfirmasi.</p><button>Buat Preview Harga</button></form>@endif
+</section>
+@if($preview)<section class="panel"><h2>Konfirmasi revisi baru</h2><p>Normal: Rp{{ number_format($preview['normal'],0,',','.') }}</p><p>Promo: {{ $preview['promo']!==null?'Rp'.number_format($preview['promo'],0,',','.'):'Tidak ada' }}</p><p>Jadwal: {{ $preview['start']??'—' }} – {{ $preview['end']??'—' }} UTC</p>
+<form method="post" action="/admin/mitra/{{ $business->id }}/harga/confirm">@csrf<input type="hidden" name="nonce" value="{{ $preview['nonce'] }}"><label><input type="checkbox" name="confirm" value="1" required>Setujui harga draft ini.</label><button>Konfirmasi Harga</button></form></section>@endif
+<section class="panel"><h2>Riwayat harga (30 revisi terakhir)</h2><div class="table-scroll"><table><thead><tr><th>Revisi</th><th>Normal</th><th>Promo</th><th>Mulai UTC</th><th>Akhir UTC</th><th>Pengubah</th><th>Waktu UTC</th></tr></thead><tbody>@forelse($history as $p)<tr><td>{{ $p->revision }}</td><td>{{ $p->normal_amount }}</td><td>{{ $p->promo_amount??'—' }}</td><td>{{ $p->promo_start??'—' }}</td><td>{{ $p->promo_end??'—' }}</td><td>{{ $p->changed_by===null?'Superadmin':'OWNER '.$p->changed_by }}</td><td>{{ $p->created_at }}</td></tr>@empty<tr><td colspan="7">Belum ada revisi.</td></tr>@endforelse</tbody></table></div></section>
+</main></body></html>

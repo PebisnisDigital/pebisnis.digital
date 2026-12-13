@@ -62,10 +62,11 @@ final class MenuPreview{
     return $prefix."Katalog bisnis\n".($lines?implode("\n",$lines):'Belum ada katalog.');
    }
    if($menu==='price'){
-    $q=DB::table('bp_offer as o')->join('bp_catalog as c','c.id','=','o.catalog_id')->leftJoin('bp_price_current as cur',function($j){$j->on('cur.business_id','=','o.business_id')->on('cur.offer_id','=','o.id');})->leftJoin('bp_price as p',function($j){$j->on('p.business_id','=','cur.business_id')->on('p.offer_id','=','cur.offer_id')->on('p.revision','=','cur.revision');})->where('o.business_id',$business->id)->where('o.catalog_id',SingleProduct::ID)->limit(10)->get(['c.title','o.currency','p.normal_amount','p.promo_amount']);
-    $lines=$q->map(fn($o)=>$o->title.' — '.($o->normal_amount??'Belum ditetapkan').' '.$o->currency.($o->promo_amount!==null?' / promo '.$o->promo_amount:''))->all();
-    $initial=DB::table('bp_partner_profile')->where('business_id',$business->id)->value('initial_price');
-    return $prefix."Harga draft (bukan harga aktif)\n".($lines?implode("\n",$lines):($initial!==null?'Harga awal profil: Rp'.number_format((int)$initial,0,',','.'):'Belum ada harga.'))."\n".(config('business.price_preview')===true?'Uji pengaturan harga: /harga IDR 150000 75000 7 atau /harga XTR 100. Konfirmasi diperlukan.':'🔒 Pengubahan harga belum diaktifkan.');
+    if(!PriceSchedule::ready())return $prefix.'🔒 Modul harga belum siap.';
+    $d=PriceSchedule::data($business->id);
+    $text=PriceSchedule::text($d);
+    if($d['status']==='INITIAL_DRAFT')$text.="\nHarga awal profil: Rp".number_format((int)$d['initial'],0,',','.');
+    return $prefix.$text."\n".(config('business.price_preview')===true?'Uji: /harga IDR 150000 75000 7 atau /harga IDR 150000 75000 2026-12-20 08:00 2026-12-21 23:59. Jadwal mengikuti zona bisnis. /harga IDR 150000 tanpa promo.':'🔒 Pengubahan harga belum diaktifkan.');
    }
    if($menu==='bank'){
     $p=DB::table('bp_partner_profile')->where('business_id',$business->id)->first(['bank_name','bank_account_encrypted','qris_key_encrypted']);

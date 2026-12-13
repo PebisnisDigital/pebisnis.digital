@@ -50,7 +50,7 @@
 <h2 class="bp-space">Verifikasi kepemilikan</h2>
 <p>Pengambilan User ID otomatis dan persetujuan OWNER dilakukan di halaman verifikasi khusus.</p>
 <p><a class="bp-primary" href="/admin/mitra/{{ $selected->id }}/user-id">AMBIL USER ID / STATUS VERIFIKASI</a></p>
-<p>Verifikasi pemilik tidak mengaktifkan bisnis, bot jualan, atau lisensi.</p><h2>Harga produk</h2>@forelse($offers as $o)<p>{{ $o->title }} · {{ $o->normal_amount??'Belum ditetapkan' }} {{ $o->currency }} · {{ $o->status }}</p>@empty<p>Belum ada penawaran. Harga nantinya diatur pemilik melalui bot.</p>@endforelse</section>@endif
+<p>Verifikasi pemilik tidak mengaktifkan bisnis, bot jualan, atau lisensi.</p><h2>Harga produk</h2>@if($selected->status==='DRAFT')<p><a class="action-link" href="/admin/mitra/{{ $selected->id }}/harga">Atur Harga &amp; Promo</a></p>@endif@forelse($offers as $o)<p>{{ $o->title }} · {{ $o->normal_amount??'Belum ditetapkan' }} {{ $o->currency }} · {{ $o->status }}</p>@empty<p>Belum ada penawaran. Harga nantinya diatur pemilik melalui bot.</p>@endforelse</section>@endif
 @elseif($tab==='tambah')
 @include('business.partner-form')
 @elseif($tab==='materi')
