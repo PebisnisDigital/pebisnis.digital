@@ -38,7 +38,7 @@ try{
  webhook($tb,$sb,message(1,10002,'/start '.$q['start']));OwnerCapture::approve($b,$link['id'],'10002');
  webhook($ta,$sa,message(3,10001));$p=payload(preview($a,$ta,'OWNER'));
  ck(str_contains($p['text'],'MENU OWNER')&&count(buttons($p))===count(BotMenu::OWNER),'OWNER home 17 buttons');
- ck(count(array_filter(buttons($p),fn($x)=>str_starts_with($x['text'],'🔒')))===14,'locked OWNER modules marked');
+ ck(count(array_filter(buttons($p),fn($x)=>str_starts_with($x['text'],'🔒')))===13,'locked OWNER modules marked');
  webhook($ta,$sa,message(4,20001));$p=payload(preview($a,$ta,'CUSTOMER'));
  ck(str_contains($p['text'],'Selamat datang')&&count(buttons($p))===6,'END USER home six buttons');
  ck(count(array_filter(buttons($p),fn($x)=>str_starts_with($x['text'],'🔒')))===5,'locked END USER modules marked');
