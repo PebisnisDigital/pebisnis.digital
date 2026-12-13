@@ -23,6 +23,9 @@ $jar=[];
 for($try=0;$try<6;$try++){[$status,$html]=req('/up','GET',[],$jar);if($status===200||!in_array($status,[0,503],true))break;sleep(1);}
 if($status!==200){$j=json_decode($html,true);echo 'Readiness HTTP status: '.$status.'; JSON status: '.(is_array($j)&&($j['status']??null)==='unavailable'?'unavailable':'not available')."\n";}
 ck($status===200,'HTTP readiness (status '.$status.')');
+[$status,$home,$homeHeaders]=req('/','GET',[],$jar);ck($status===200&&str_contains($home,'COMING')&&str_contains($home,'SOON.'),'public coming-soon home');
+ck(!str_contains($home,'SUPERADMIN')&&!str_contains($home,'name="_token"'),'public home exposes no admin UI');
+[$status,$style]=req('/coming-soon.css','GET',[],$jar);ck($status===200&&str_contains($style,'.cs-landing'),'public home stylesheet');
 [$status]=req('/admin','GET',[],$jar);ck($status===302,'anonymous admin redirect');
 [$status]=req('/sandbox/library','GET',[],$jar);ck($status===403,'anonymous library denied');
 [$status,$html]=req('/login','GET',[],$jar);ck($status===200,'login renders');

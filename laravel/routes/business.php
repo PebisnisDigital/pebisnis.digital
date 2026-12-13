@@ -1,7 +1,7 @@
 <?php
 use App\Http\BusinessAdmin;
 use Illuminate\Support\Facades\Route;
-Route::get('/',static fn()=>redirect('/admin'));
+Route::view('/','business.coming-soon')->name('bp.home');
 Route::get('/up',static fn()=>BusinessAdmin::ready()?response()->json(['status'=>'ok','mode'=>'business-development']):response()->json(['status'=>'unavailable'],503));
 Route::get('/login',[BusinessAdmin::class,'loginPage'])->name('login');
 Route::post('/login',[BusinessAdmin::class,'login'])->middleware('throttle:10,1');
