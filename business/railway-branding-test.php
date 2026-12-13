@@ -14,7 +14,7 @@ function deny(callable $f,int $status,string $label):void{try{$f();}catch(HttpEx
 function msg(int $i,int $uid,string $text):array{return ['update_id'=>$i,'message'=>['message_id'=>$i,'from'=>['id'=>$uid,'is_bot'=>false],'chat'=>['id'=>$uid,'type'=>'private'],'text'=>$text]];}
 function cb(int $i,int $uid,int $bot,string $data):array{return ['update_id'=>$i,'callback_query'=>['from'=>['id'=>$uid,'is_bot'=>false],'message'=>['from'=>['id'=>$bot,'is_bot'=>true],'chat'=>['id'=>$uid,'type'=>'private']],'data'=>$data]];}
 function hook(string $bot,string $secret,array $u):int{$r=\Illuminate\Http\Request::create('/business/telegram/'.$bot,'POST',[],[],[],['HTTP_X_TELEGRAM_BOT_API_SECRET_TOKEN'=>$secret,'CONTENT_TYPE'=>'application/json'],json_encode($u));return (new BusinessTelegramWebhook())($r,$bot)->getStatusCode();}
-function prev(string $a,string $bot):array{return json_decode(DB::table('bp_menu_preview')->where(['business_id'=>$a,'bot_id'=>$bot,'mode'=>'OWNER'])->value('payload'),true,512,JSON_THROW_ON_ERROR);}
+function brandingPreview(string $a,string $bot):array{return json_decode(DB::table('bp_menu_preview')->where(['business_id'=>$a,'bot_id'=>$bot,'mode'=>'OWNER'])->value('payload'),true,512,JSON_THROW_ON_ERROR);}
 $level=0;$failed=false;
 try{
  ck(RuntimeGuard::check('bp_web')&&Branding::ready(),'isolated schema and LIVE OFF');
@@ -55,14 +55,14 @@ try{
  hook($ta,$sa,msg(1,10001,'/branding nama Not owner'));ck(Branding::current($a,$ta)['bot_name']==='Brand A','customer cannot edit');
  $link=OwnerCapture::issue($a,$ta);parse_str(parse_url($link['url'],PHP_URL_QUERY),$q);hook($ta,$sa,msg(2,10001,'/start '.$q['start']));hook($ta,$sa,msg(3,10001,'/branding nama Unapproved'));ck(Branding::current($a,$ta)['bot_name']==='Brand A','unapproved claim cannot edit');
  OwnerCapture::approve($a,$link['id'],'10001');
- hook($ta,$sa,msg(4,10001,'/branding nama Owner Name'));$p=prev($a,$ta);$nonce=$p['reply_markup']['inline_keyboard'][0][0]['callback_data'];
+ hook($ta,$sa,msg(4,10001,'/branding nama Owner Name'));$p=brandingPreview($a,$ta);$nonce=$p['reply_markup']['inline_keyboard'][0][0]['callback_data'];
  ck(str_contains($p['text'],'Owner Name')&&str_starts_with($nonce,'bp:b:')&&Branding::current($a,$ta)['bot_name']==='Brand A','owner draft preview only');
  hook($ta,$sa,cb(5,20001,$tgA,$nonce));ck(Branding::current($a,$ta)['bot_name']==='Brand A','customer cannot confirm owner nonce');
  hook($tb,$sb,cb(6,10001,$tgB,$nonce));ck(Branding::current($b,$tb)['bot_name']==='Brand B','foreign bot owner denied');
  hook($ta,$sa,cb(7,10001,$tgB,$nonce));ck(Branding::current($a,$ta)['bot_name']==='Brand A','forged callback bot denied');
  hook($ta,$sa,cb(8,10001,$tgA,$nonce));ck(Branding::current($a,$ta)['bot_name']==='Owner Name','owner confirms own bot');
  $photo=msg(9,10001,'');unset($photo['message']['text']);$photo['message']['caption']='/branding foto';$photo['message']['photo']=[['file_id'=>'fixture_photo']];
- hook($ta,$sa,$photo);$p=prev($a,$ta);$nonce=$p['reply_markup']['inline_keyboard'][0][0]['callback_data'];ck(str_contains($p['text'],'JPG 512')&&$calls===['getFile','file_1.jpg'],'owner photo fetched via bounded simulated API');
+ hook($ta,$sa,$photo);$p=brandingPreview($a,$ta);$nonce=$p['reply_markup']['inline_keyboard'][0][0]['callback_data'];ck(str_contains($p['text'],'JPG 512')&&$calls===['getFile','file_1.jpg'],'owner photo fetched via bounded simulated API');
  hook($ta,$sa,cb(10,10001,$tgA,$nonce));ck(!empty(Branding::current($a,$ta)['photo']),'owner photo confirmed');
  hook($ta,$sa,msg(11,20001,'/start'));$p=json_decode(DB::table('bp_menu_preview')->where(['business_id'=>$a,'bot_id'=>$ta,'mode'=>'CUSTOMER'])->value('payload'),true);ck(str_contains($p['text'],'Shop A')&&str_contains($p['text'],'Welcome A'),'confirmed welcome and business label used');
  $bot=DB::table('bp_bot')->where('id',$ta)->first();$done=BrandingApi::simulate($bot,Branding::current($a,$ta));ck($done===['setMyName','setMyDescription','setMyShortDescription','setMyProfilePhoto'],'four official Telegram methods simulated');
