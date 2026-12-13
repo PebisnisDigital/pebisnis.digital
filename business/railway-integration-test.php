@@ -119,6 +119,7 @@ try{
   ['/akses?preview=1',SandboxBuyer::class,'access',[]]
  ];
  foreach($pages as [$url,$class,$method,$args]){$r=adminRequest($url);$route=app('router')->getRoutes()->match($r);$r->setRouteResolver(fn()=>$route);echo 'CHECK DETAIL '.$class."\n";$html=renderResponse((new $class())->$method($r,...$args));ck(strlen($html)>500,'detail renders '.basename(parse_url($url,PHP_URL_PATH)));}
+ $r=adminRequest('/akses?preview=1&eps=1');$html=renderResponse((new SandboxBuyer())->access($r));ck(str_contains($html,'Integration EPS 001')&&str_contains($html,'Test only'),'central selected episode render');
  $app['session']->driver()->forget('bp_admin');
  deny(fn()=>(new ContentAdmin())->page(adminRequest('/admin/bank-materi')),403,'anonymous content denied');
  ck(!str_contains(renderResponse((new SandboxBuyer())->access(adminRequest('/akses?preview=1'))),'Integration EPS 001'),'anonymous feed hides drafts');
