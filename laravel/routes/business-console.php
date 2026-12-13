@@ -29,3 +29,8 @@ Artisan::command('business:content-tick {business}',function(){
  $id=$this->argument('business');if(!is_string($id)||!Str::isUuid($id))return 1;
  $this->line(json_encode(\App\Support\Business\CentralContent::tick($id),JSON_THROW_ON_ERROR));return 0;
 })->purpose('Explicit content sandbox tick; no Telegram transport');
+
+Artisan::command('business:pilot-preflight',function(){
+ if(getenv('BP_PILOT_MONITOR')!=='1')return 1;
+ $this->line('BP_PILOT_PREFLIGHT '.json_encode(\App\Support\Business\PilotReadiness::configured(),JSON_THROW_ON_ERROR));return 0;
+})->purpose('Read-only pilot scope and queue monitor; no transport');

@@ -109,3 +109,5 @@ Route::post('/admin/bank-materi/preview',[\App\Http\ContentAdmin::class,'preview
 Route::post('/admin/bank-materi/confirm',[\App\Http\ContentAdmin::class,'confirm'])->middleware('throttle:4,1');
 Route::post('/admin/bank-materi/setting',[\App\Http\ContentAdmin::class,'setting'])->middleware('throttle:10,1');
 Route::post('/admin/bank-materi/tick',[\App\Http\ContentAdmin::class,'tick'])->middleware('throttle:6,1');
+
+Route::get('/admin/pilot',[\App\Http\PilotAdmin::class,'page'])->middleware('throttle:30,1');
