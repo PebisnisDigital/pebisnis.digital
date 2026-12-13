@@ -87,3 +87,7 @@ Route::post('/admin/mitra/{id}/akses-pembeli/{grant}/issue',[\App\Http\BuyerAcce
 Route::post('/admin/mitra/{id}/akses-pembeli/{grant}/revoke',[\App\Http\BuyerAccessAdmin::class,'revoke'])->whereUuid(['id','grant'])->middleware('throttle:6,1');
 
 Route::get('/admin/analytics',[\App\Http\BusinessAnalyticsAdmin::class,'page'])->middleware('throttle:30,1');
+
+Route::get('/admin/mitra/{id}/redaksi',[\App\Http\MessageTemplateAdmin::class,'page'])->whereUuid('id');
+Route::post('/admin/mitra/{id}/redaksi',[\App\Http\MessageTemplateAdmin::class,'draft'])->whereUuid('id')->middleware('throttle:10,1');
+Route::post('/admin/mitra/{id}/redaksi/confirm',[\App\Http\MessageTemplateAdmin::class,'confirm'])->whereUuid('id')->middleware('throttle:10,1');
