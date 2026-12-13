@@ -34,3 +34,6 @@ Route::post('/admin/sandbox/license/suspend',[BusinessAdmin::class,'licenseSuspe
 Route::get('/akses',[\App\Http\SandboxBuyer::class,'access'])->name('bp.original.access');
 Route::post('/akses',[\App\Http\SandboxBuyer::class,'redeem'])->middleware('throttle:10,1')->name('bp.original.redeem');
 Route::post('/admin/marketing/preview',[\App\Http\MergerOperations::class,'preview'])->middleware('throttle:10,1');
+
+Route::get('/admin/aktivasi',[\App\Http\AdminActivation::class,'form'])->name('bp.admin.activation');
+Route::post('/admin/aktivasi',[\App\Http\AdminActivation::class,'activate'])->middleware('throttle:5,1');

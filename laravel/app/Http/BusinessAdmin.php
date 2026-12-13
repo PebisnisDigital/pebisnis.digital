@@ -11,7 +11,7 @@ final class BusinessAdmin{
   if(getenv('BUSINESS_ADMIN_ENABLED')!=='1'||!\App\Support\Business\RuntimeGuard::check('bp_web'))return false;
   try{
    if(!DB::getSchemaBuilder()->hasTable('bp_migrations'))return false;
-   foreach(['bp_business','bp_bot','bp_owner','bp_catalog','bp_episode','bp_episode_current','bp_license','bp_offer','bp_price','bp_price_current','bp_member','bp_progress','bp_audit','bp_owner_invite','bp_menu_preview','bp_price_draft','bp_price_update','bp_cs_thread','bp_cs_message','bp_cs_template','bp_sandbox_buyer','bp_sandbox_order','bp_sandbox_ledger','bp_sandbox_entitlement','bp_sandbox_magic','bp_catalog_source','bp_sb_clock','bp_sb_schedule','bp_sb_job','bp_sb_message','bp_sb_delivery_log','bp_sb_report','bp_sb_license_plan','bp_sb_license_term','bp_sb_license_order','bp_sb_license_reminder'] as $t)if(!DB::getSchemaBuilder()->hasTable($t))return false;
+   foreach(['bp_business','bp_bot','bp_owner','bp_catalog','bp_episode','bp_episode_current','bp_license','bp_offer','bp_price','bp_price_current','bp_member','bp_progress','bp_audit','bp_owner_invite','bp_menu_preview','bp_price_draft','bp_price_update','bp_cs_thread','bp_cs_message','bp_cs_template','bp_sandbox_buyer','bp_sandbox_order','bp_sandbox_ledger','bp_sandbox_entitlement','bp_sandbox_magic','bp_catalog_source','bp_sb_clock','bp_sb_schedule','bp_sb_job','bp_sb_message','bp_sb_delivery_log','bp_sb_report','bp_sb_license_plan','bp_sb_license_term','bp_sb_license_order','bp_sb_license_reminder','bp_admin_account'] as $t)if(!DB::getSchemaBuilder()->hasTable($t))return false;
    if(!DB::getSchemaBuilder()->hasColumns('bp_bot',['connection_state','checked_at','pending_updates','last_owner_update_at']))return false;
    $who=DB::selectOne('SELECT CURRENT_USER() AS account');
    return is_string($who->account??null)&&str_starts_with($who->account,'bp_web@');
@@ -19,14 +19,22 @@ final class BusinessAdmin{
  }
  private static function gate():void{abort_unless(self::ready(),503,'Business Platform isolated database required.');}
  private static function credentials():array{
-  $email=(string)config('business.admin_email');$hash=(string)config('business.admin_password_hash');
-  abort_unless(filter_var($email,FILTER_VALIDATE_EMAIL)&&in_array(password_get_info($hash)['algoName'],['bcrypt','argon2id'],true),503);
-  return [strtolower($email),$hash];
+  $email=strtolower((string)config('business.admin_email'));abort_unless(filter_var($email,FILTER_VALIDATE_EMAIL),503);
+  $row=DB::table('bp_admin_account')->where('id',1)->first();
+  abort_unless($row,503);
+  if($row->activated_at!==null){
+   abort_unless(is_string($row->email)&&hash_equals($email,$row->email)&&is_string($row->password_hash)&&in_array(password_get_info($row->password_hash)['algoName'],['bcrypt','argon2id'],true),503);
+   return [$email,$row->password_hash];
+  }
+  if(config('business.admin_setup_mode')===true)return [$email,null];
+  $hash=(string)config('business.admin_password_hash');
+  abort_unless(in_array(password_get_info($hash)['algoName'],['bcrypt','argon2id'],true),503);
+  return [$email,$hash];
  }
  private static function authorized(Request $r):bool{
   [$email,$hash]=self::credentials();
   $s=$r->session()->get('bp_admin');
-  return is_string($s)&&hash_equals(hash_hmac('sha256',$email,$hash),$s);
+  return is_string($hash)&&is_string($s)&&hash_equals(hash_hmac('sha256',$email,$hash),$s);
  }
  public static function canPreview(Request $r):bool{return self::ready()&&self::authorized($r);}
  private static function owner(Request $r):void{self::gate();abort_unless(self::authorized($r),403);}
@@ -40,7 +48,7 @@ final class BusinessAdmin{
   $key='bp-login:'.hash('sha256',$email);
   abort_if(RateLimiter::tooManyAttempts($key,5),429);
   RateLimiter::hit($key,300);
-  $valid=password_verify($d['password'],$hash);
+  $valid=is_string($hash)&&password_verify($d['password'],$hash);
   if(!$valid||!hash_equals($email,strtolower(trim($d['email']))))return response()->view('business.login',['error'=>'Email atau password tidak sesuai.'],422);
   $r->session()->regenerate();$r->session()->put('bp_admin',hash_hmac('sha256',$email,$hash));RateLimiter::clear($key);
   return redirect('/admin');

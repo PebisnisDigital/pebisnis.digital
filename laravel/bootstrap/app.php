@@ -13,5 +13,5 @@ return Application::configure(basePath: dirname(__DIR__))
   $middleware->trustProxies(at:'*',headers:Request::HEADER_X_FORWARDED_PROTO);
   $middleware->append(\App\Http\SecurityHeaders::class);
  })
- ->withExceptions(static function($exceptions):void{$exceptions->dontFlash(['current_password','password','password_confirmation','token','bot_token','magic_token']);})
+ ->withExceptions(static function($exceptions):void{$exceptions->dontFlash(['current_password','password','password_confirmation','token','bot_token','magic_token','setup_token']);})
  ->create();

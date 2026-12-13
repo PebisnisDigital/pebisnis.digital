@@ -64,12 +64,12 @@ BP_CI_FIXTURE=1
 BP_CI_ADMIN_PASSWORD=$adminpw
 ENV
 docker run --rm --network "$net" --env-file "$tmp/env" -e DB_USERNAME=bp_migrator -e DB_PASSWORD="$migr" -e BUSINESS_SCHEMA_INSTALL=1 --entrypoint php "$image" artisan business:install-schema
-test "$(sql -N -e 'SELECT COUNT(*) FROM pebisnis_business_dev.bp_migrations')" = 11
-echo 'PASS schema migration: 11'
+test "$(sql -N -e 'SELECT COUNT(*) FROM pebisnis_business_dev.bp_migrations')" = 12
+echo 'PASS schema migration: 12'
 # Synthetic test grants, table-level; never grant marker/migration writes to web role.
 sql -N -e "SELECT table_name FROM information_schema.tables WHERE table_schema='pebisnis_business_dev' ORDER BY table_name" >"$tmp/tables"
 while read -r table; do
- case "$table" in bp_environment|bp_migrations) sql -e "GRANT SELECT ON pebisnis_business_dev.$table TO 'bp_web'@'%';" </dev/null;; bp_*) sql -e "GRANT SELECT, INSERT, UPDATE, DELETE ON pebisnis_business_dev.$table TO 'bp_web'@'%';" </dev/null;; *) exit 1;; esac
+ case "$table" in bp_environment|bp_migrations) sql -e "GRANT SELECT ON pebisnis_business_dev.$table TO 'bp_web'@'%';" </dev/null;; bp_admin_account) sql -e "GRANT SELECT, UPDATE ON pebisnis_business_dev.$table TO 'bp_web'@'%';" </dev/null;; bp_*) sql -e "GRANT SELECT, INSERT, UPDATE, DELETE ON pebisnis_business_dev.$table TO 'bp_web'@'%';" </dev/null;; *) exit 1;; esac
 done <"$tmp/tables"
 # Assert table grants before destroying installer account.
 test "$(sql -N -e "SELECT COUNT(DISTINCT TABLE_NAME) FROM information_schema.TABLE_PRIVILEGES WHERE TABLE_SCHEMA='pebisnis_business_dev' AND GRANTEE=\"'bp_web'@'%'\"")" = "$(wc -l <"$tmp/tables" | tr -d ' ')"
