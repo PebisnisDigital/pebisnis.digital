@@ -71,7 +71,7 @@ final class MenuPreview{
    if($menu==='bank'){
     if(!ManualPayment::ready())return $prefix.'🔒 Modul rekening belum siap.';
     $p=ManualPayment::bank($business->id);
-    return $prefix.'Rekening draft: '.($p['name']??'Belum diisi').' · '.($p['masked']??'—')."\n/ rekening dengan format /rekening BANK|NAMA|NOMOR (data sintetis). /invoice untuk checkout uji. QRIS dan pembayaran LIVE terkunci.";
+    return $prefix.'Rekening draft: '.($p['name']??'Belum diisi').' · '.($p['masked']??'—')."\n/ rekening dengan format /rekening BANK|NAMA|NOMOR (data sintetis). /invoice untuk checkout uji. /qris buat atau /qris status untuk simulasi QRIS. Pembayaran LIVE terkunci.";
    }
    if($menu==='acc'&&ManualPayment::ready()){
     $rows=ManualPayment::rows($business->id)->where('status','PENDING')->take(10);$lines=$rows->map(fn($r)=>$r->id.' · Rp'.number_format($r->amount,0,',','.'))->all();
