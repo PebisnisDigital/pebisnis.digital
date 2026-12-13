@@ -1,0 +1,38 @@
+<?php
+declare(strict_types=1);
+namespace App\Http;
+use App\Support\Business\PilotApp as P;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\{DB,RateLimiter};
+final class PilotWeb{
+ private static function row(){P::guard();return DB::table('bp_admin_account')->where('id',1)->first();}
+ private static function email():string{$v=strtolower(trim((string)getenv('BUSINESS_ADMIN_EMAIL')));abort_unless(filter_var($v,FILTER_VALIDATE_EMAIL),503);return $v;}
+ private static function authed(Request $r):bool{$a=self::row();return $a->activated_at!==null&&$a->email===self::email()&&is_string($a->password_hash)&&is_string($r->session()->get('pilot_admin'))&&hash_equals(hash_hmac('sha256',$a->email,$a->password_hash),$r->session()->get('pilot_admin'));}
+ private static function guard(Request $r):void{abort_unless(self::authed($r),403);}
+ private static function setupReady():bool{$code=(string)getenv('BP_PILOT_SETUP_CODE');$until=strtotime((string)getenv('BP_PILOT_SETUP_EXPIRES'));return strlen($code)>=32&&strlen($code)<=128&&$until!==false&&$until>time()&&$until<=time()+86400;}
+ public function page(Request $r){
+  $a=self::row();if(!self::authed($r))return view('business.pilot-login',['activated'=>$a->activated_at!==null,'setup'=>self::setupReady(),'email'=>self::email()]);
+  $c=P::control();return view('business.pilot-web',['inventory'=>P::inventory(),'control'=>$c,'bot'=>P::bot($c),'deliveries'=>DB::table('bp_pilot_delivery')->orderBy('episode')->orderBy('part')->limit(50)->get(),'sendEnabled'=>getenv('BP_PILOT_SEND_FREE')==='1','invite'=>$r->session()->pull('pilot_invite')]);
+ }
+ public function activate(Request $r){
+  P::guard();abort_unless(self::setupReady(),403,'Kode aktivasi belum diatur atau kedaluwarsa.');
+  $d=$r->validate(['setup_code'=>'required|string|max:128','password'=>'required|string|min:14|max:72|confirmed']);
+  abort_if(RateLimiter::tooManyAttempts('pilot-activate',5),429);RateLimiter::hit('pilot-activate',600);
+  abort_unless(hash_equals((string)getenv('BP_PILOT_SETUP_CODE'),$d['setup_code'])&&strlen($d['password'])<=72&&!str_contains($d['password'],"\0"),403,'Kode atau password tidak valid.');
+  DB::transaction(function()use($d){$a=DB::table('bp_admin_account')->where('id',1)->lockForUpdate()->first();abort_unless($a&&$a->activated_at===null,409);DB::table('bp_admin_account')->where('id',1)->update(['email'=>self::email(),'password_hash'=>password_hash($d['password'],PASSWORD_BCRYPT),'activated_at'=>now('UTC')]);P::audit('PILOT_ADMIN_ACTIVATED');});
+  RateLimiter::clear('pilot-activate');$r->session()->regenerate();return redirect('/admin')->with('notice','Akun aktif. Masuk dengan password baru; hapus kode aktivasi dari Railway.');
+ }
+ public function login(Request $r){
+  $a=self::row();$d=$r->validate(['email'=>'required|email|max:190','password'=>'required|string|max:72']);
+  abort_if(RateLimiter::tooManyAttempts('pilot-login',5),429);RateLimiter::hit('pilot-login',300);
+  abort_unless($a->activated_at!==null&&is_string($a->password_hash)&&hash_equals(self::email(),strtolower($d['email']))&&strlen($d['password'])<=72&&!str_contains($d['password'],"\0")&&password_verify($d['password'],$a->password_hash),403,'Email atau password tidak sesuai.');
+  RateLimiter::clear('pilot-login');$r->session()->regenerate();$r->session()->put('pilot_admin',hash_hmac('sha256',$a->email,$a->password_hash));return redirect('/admin');
+ }
+ public function logout(Request $r){self::guard($r);$r->session()->invalidate();$r->session()->regenerateToken();return redirect('/admin');}
+ public function import(Request $r){self::guard($r);$r->validate(['bundle'=>'required|file|max:112640','confirm'=>'accepted']);P::import($r->file('bundle')->getRealPath());return redirect('/admin')->with('notice','365 episode dan media berhasil diverifikasi dan dipublikasikan untuk pilot.');}
+ public function connect(Request $r){self::guard($r);$d=$r->validate(['bot_token'=>'required|string|max:128','bot_id'=>'required|string|regex:/^[1-9][0-9]{5,15}$/D','confirm'=>'accepted']);P::connect($d['bot_token'],$d['bot_id']);return redirect('/admin')->with('notice','Bot baru terhubung.');}
+ public function invite(Request $r){self::guard($r);$d=$r->validate(['recipient'=>'required|string|regex:/^[1-9][0-9]{0,15}$/D','confirm'=>'accepted']);return redirect('/admin')->with('pilot_invite',P::invite((int)$d['recipient']));}
+ public function schedule(Request $r){self::guard($r);$d=$r->validate(['enabled'=>'required|in:0,1','hour'=>'required|integer|min:0|max:23','confirm'=>'accepted']);P::enable((string)$d['enabled']==='1',(int)$d['hour']);return redirect('/admin');}
+ public function webhook(Request $r,string $bot){abort_if(strlen($r->getContent())>65536,413);$u=json_decode($r->getContent(),true,16);abort_unless(is_array($u)&&is_array($u['message']??null)&&is_array($u['message']['from']??null)&&is_array($u['message']['chat']??null),422);P::webhook($bot,(string)$r->header('X-Telegram-Bot-Api-Secret-Token'),$u);return response()->json(['ok'=>true]);}
+ public function health(){P::guard();return response()->json(['ok'=>true,'mode'=>'pilot','payment_live'=>false]);}
+}

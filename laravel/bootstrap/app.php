@@ -5,6 +5,18 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 return Application::configure(basePath: dirname(__DIR__))
  ->withRouting(using: static function():void{
+  if(getenv('BP_PILOT_APP')==='1'&&getenv('APP_ENV')==='business-pilot'){
+   Route::get('/up',[\App\Http\PilotWeb::class,'health']);
+   Route::post('/pilot/webhook/{bot}',[\App\Http\PilotWeb::class,'webhook'])->whereUuid('bot')->middleware('throttle:30,1');
+   Route::middleware('web')->group(function(){
+    Route::get('/',fn()=>redirect('/admin'));
+    Route::get('/admin',[\App\Http\PilotWeb::class,'page']);
+    Route::post('/activate',[\App\Http\PilotWeb::class,'activate'])->middleware('throttle:5,1');
+    Route::post('/login',[\App\Http\PilotWeb::class,'login'])->middleware('throttle:5,1');
+    Route::post('/logout',[\App\Http\PilotWeb::class,'logout']);
+    foreach(['import','bot','invite','schedule'] as $name)Route::post('/pilot/'.$name,[\App\Http\PilotWeb::class,$name==='bot'?'connect':$name])->middleware('throttle:4,1');
+   });return;
+  }
   // This branch cannot register Original/V2 bot, payment, or admin routes.
   Route::post('/business/telegram/{bot}',\App\Http\BusinessTelegramWebhook::class)->whereUuid('bot')->middleware('throttle:60,1');
   Route::post('/business/qris/mock/{biz}',[\App\Http\BuatQrisPublic::class,'webhook'])->whereUuid('biz')->middleware('throttle:30,1');
@@ -15,7 +27,7 @@ return Application::configure(basePath: dirname(__DIR__))
   $middleware->append(\App\Http\SecurityHeaders::class);
  })
  ->withExceptions(static function($exceptions):void{
-  $exceptions->dontFlash(['current_password','password','password_confirmation','token','bot_token','magic_token','setup_token','bank_account','qris_api_key','qris_webhook_secret','invoice_token','nonce','reference','body','media','proof','file']);
+  $exceptions->dontFlash(['current_password','password','password_confirmation','token','bot_token','magic_token','setup_token','bank_account','qris_api_key','qris_webhook_secret','invoice_token','nonce','reference','body','media','proof','file','setup_code','bundle']);
   // Query exceptions can include bindings (member data and credentials); log only type.
   $exceptions->report(static function(\Illuminate\Database\QueryException $e){\Illuminate\Support\Facades\Log::warning('V3 database operation failed',['type'=>get_class($e)]);return false;});
   $exceptions->respond(static function($response){return \App\Http\SecurityHeaders::apply(request(),$response);});

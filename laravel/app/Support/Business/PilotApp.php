@@ -55,13 +55,14 @@ final class PilotApp{
   DB::table('bp_bot')->where(['business_id'=>$c->business_id,'id'=>$id])->update(['status'=>'VERIFIED','connection_state'=>'CONNECTED','checked_at'=>now('UTC')]);self::audit('PILOT_BOT_CONNECTED',['bot_id'=>$id]);return $me['username'];
  }
  public static function bot(object $c):?object{return $c->bot_id?DB::table('bp_bot')->where(['business_id'=>$c->business_id,'id'=>$c->bot_id,'status'=>'VERIFIED','connection_state'=>'CONNECTED'])->first():null;}
- public static function invite():string{$c=self::control();$bot=self::bot($c);abort_unless($bot&&!$c->recipient,409);$code=bin2hex(random_bytes(24));DB::table('bp_pilot_control')->where('id',1)->update(['invite_hash'=>hash('sha256',$code),'invite_until'=>now('UTC')->addMinutes(20)]);return 'https://t.me/'.$bot->username.'?start=pilot_'.$code;}
+ public static function invite(int $recipient):string{$c=self::control();$bot=self::bot($c);abort_unless($bot&&$recipient>0&&!$c->verified_at&&!DB::table('bp_pilot_delivery')->exists()&&!DB::table('bp_member')->exists(),409);$code=bin2hex(random_bytes(24));DB::table('bp_pilot_control')->where('id',1)->update(['recipient'=>$recipient,'invite_hash'=>hash('sha256',$code),'invite_until'=>now('UTC')->addMinutes(20)]);return 'https://t.me/'.$bot->username.'?start=pilot_'.$code;}
  public static function webhook(string $id,string $secret,array $u):void{
   $c=self::control();$b=self::bot($c);abort_unless($b&&$b->id===$id&&BotConnectionPolicy::secretMatches($b->webhook_secret_hash,$secret),403);
   $m=$u['message']??null;$uid=$m['from']['id']??null;$n=$u['update_id']??null;$text=$m['text']??null;if(!is_int($uid)||$uid<=0||!is_int($n)||$n<0||($m['from']['is_bot']??null)!==false||($m['chat']['type']??null)!=='private'||($m['chat']['id']??null)!==$uid||!is_string($text))return;
   DB::transaction(function()use($c,$b,$uid,$n,$text){
    $c=DB::table('bp_pilot_control')->where('id',1)->lockForUpdate()->first();
-   if($c->recipient!==null){if((int)$c->recipient!==$uid||($c->last_update!==null&&(int)$c->last_update>=$n))return;
+   if($c->recipient===null||(int)$c->recipient!==$uid)return;
+   if($c->verified_at!==null){if((int)$c->recipient!==$uid||($c->last_update!==null&&(int)$c->last_update>=$n))return;
     if($text==='/stop'||$text==='/stopmateri'){DB::table('bp_pilot_control')->where('id',1)->update(['enabled'=>0,'verified_at'=>null,'last_update'=>$n]);DB::table('bp_member')->where(['business_id'=>$c->business_id,'bot_id'=>$b->id,'telegram_user_id'=>$uid])->update(['status'=>'PAUSED','consent_at'=>null]);self::audit('PILOT_RECIPIENT_STOPPED');}return;
    }
    if(!preg_match('/^\/start pilot_([a-f0-9]{48})$/D',$text,$p)||!$c->invite_hash||!$c->invite_until||now('UTC')->gte(\Carbon\CarbonImmutable::parse($c->invite_until,'UTC'))||!hash_equals($c->invite_hash,hash('sha256',$p[1])))return;

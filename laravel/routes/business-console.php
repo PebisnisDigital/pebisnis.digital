@@ -34,3 +34,11 @@ Artisan::command('business:pilot-preflight',function(){
  if(getenv('BP_PILOT_MONITOR')!=='1')return 1;
  $this->line('BP_PILOT_PREFLIGHT '.json_encode(\App\Support\Business\PilotReadiness::configured(),JSON_THROW_ON_ERROR));return 0;
 })->purpose('Read-only pilot scope and queue monitor; no transport');
+
+Artisan::command('business:pilot-check',function(){if(!\App\Support\Business\PilotApp::ready())return 1;$this->line('BP_PILOT_APP_READY: independent identity; payment routes absent');return 0;});
+Artisan::command('business:pilot-worker',function(){
+ if(getenv('BP_PILOT_WORKER')!=='1'||!\App\Support\Business\PilotApp::ready())return 1;
+ $fp=fopen('/pilot-private/cache/worker.lock','c');if(!$fp)return 1;
+ if(!flock($fp,LOCK_EX|LOCK_NB)){fclose($fp);return 0;}
+ try{$this->line('BP_PILOT_WORKER '.json_encode(\App\Support\Business\PilotApp::tick(),JSON_THROW_ON_ERROR));return 0;}catch(\Throwable){$this->error('BP_PILOT_WORKER_FAIL');return 1;}finally{flock($fp,LOCK_UN);fclose($fp);}
+});
