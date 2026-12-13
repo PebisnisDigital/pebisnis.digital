@@ -33,7 +33,7 @@ final class PricePreview{
    $now=now('UTC');$text='Format: /harga IDR 150000 75000 7 atau /harga XTR 100. Tanpa promo: cukup nominal normal.';
    $keyboard=BotMenu::keyboard('OWNER','price');
    if($cmd!==null){
-    $license=DB::table('bp_license as l')->join('bp_catalog as c','c.id','=','l.catalog_id')->where(['l.business_id'=>$business->id,'l.status'=>'DRAFT','c.slug'=>'pebisnis-original-365'])->first(['l.catalog_id']);
+    $license=DB::table('bp_license as l')->join('bp_catalog as c','c.id','=','l.catalog_id')->where(['l.business_id'=>$business->id,'l.status'=>'DRAFT','c.id'=>SingleProduct::ID])->first(['l.catalog_id']);
     if(!$license){self::save($key,$update,'Katalog atau lisensi draft belum tersedia.',$keyboard);return;}
     $offer=DB::table('bp_offer')->where(['business_id'=>$business->id,'catalog_id'=>$license->catalog_id,'currency'=>$cmd['currency']])->first();
     if(!$offer){$id=(string)Str::uuid();DB::table('bp_offer')->insert(['business_id'=>$business->id,'id'=>$id,'catalog_id'=>$license->catalog_id,'currency'=>$cmd['currency'],'status'=>'DRAFT']);$offer=(object)['id'=>$id,'status'=>'DRAFT'];}
@@ -49,7 +49,7 @@ final class PricePreview{
     if($d){
      $offer=DB::table('bp_offer')->where(['business_id'=>$business->id,'id'=>$d->offer_id,'status'=>'DRAFT'])->lockForUpdate()->first();
      $scope=['business_id'=>$business->id,'offer_id'=>$d->offer_id];$current=DB::table('bp_price_current')->where($scope)->lockForUpdate()->first();$rev=(int)($current->revision??0);
-     if($offer&&PricePolicy::confirmable($d,$business->id,$botId,$uid,$confirm,$rev,new \DateTimeImmutable('now',new \DateTimeZone('UTC')))){
+     if($offer&&SingleProduct::matches($offer->catalog_id)&&PricePolicy::confirmable($d,$business->id,$botId,$uid,$confirm,$rev,new \DateTimeImmutable('now',new \DateTimeZone('UTC')))){
       $license=DB::table('bp_license')->where(['business_id'=>$business->id,'catalog_id'=>$offer->catalog_id,'status'=>'DRAFT'])->first();
       if(!$license)return;
       $new=$rev+1;$promo=$d->promo_amount!==null;

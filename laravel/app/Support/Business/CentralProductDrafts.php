@@ -12,29 +12,18 @@ final class CentralProductDrafts{
    DB::table('bp_audit')->insert(['business_id'=>$id,'action'=>'BUSINESS_DRAFT_EDITED','details'=>json_encode(['by'=>'PLATFORM_SUPERADMIN'],JSON_THROW_ON_ERROR)]);
   });
  }
- public static function catalog(?string $id,string $slug,string $title,int $episodes):string{
-  $title=trim($title);abort_unless($title!==''&&preg_match('/^[a-z0-9][a-z0-9-]{2,79}$/D',$slug)&&$episodes>=1&&$episodes<=365,422);
-  return DB::transaction(function()use($id,$slug,$title,$episodes){
-   if($id!==null){
-    $c=DB::table('bp_catalog')->where('id',$id)->lockForUpdate()->first();abort_unless($c,404);
-    abort_unless($c->status==='DRAFT'&&$c->source==='ADMIN_DRAFT',409);
-    abort_unless($c->slug===$slug&&(int)$c->expected_episodes===$episodes,422);
-    DB::table('bp_catalog')->where('id',$id)->update(['title'=>$title]);return $id;
-   }
-   abort_if(DB::table('bp_catalog')->where('slug',$slug)->exists(),409);
-   $id=(string)Str::uuid();
-   DB::table('bp_catalog')->insert(['id'=>$id,'slug'=>$slug,'title'=>$title,'expected_episodes'=>$episodes,'source'=>'ADMIN_DRAFT','status'=>'DRAFT']);
+ public static function createBusiness(array $d):string{
+  if(isset($d['catalog_id']))SingleProduct::require($d['catalog_id']);
+  abort_unless(trim($d['name'])!==''&&in_array($d['kind'],['FIRST_PARTY','PARTNER'],true)&&(int)$d['days']>=1&&(int)$d['days']<=3650,422);
+  return DB::transaction(function()use($d){
+   abort_unless(SingleProduct::exists(),503);
+   abort_if(DB::table('bp_business')->where('slug',$d['slug'])->exists(),409,'Slug sudah dipakai.');
+   $id=(string)Str::uuid();$at=now('UTC');
+   DB::table('bp_business')->insert(['id'=>$id,'slug'=>$d['slug'],'name'=>trim($d['name']),'kind'=>$d['kind'],'status'=>'DRAFT']);
+   if(!empty($d['owner_id']))DB::table('bp_owner')->insert(['business_id'=>$id,'telegram_user_id'=>$d['owner_id'],'role'=>'OWNER']);
+   DB::table('bp_license')->insert(['business_id'=>$id,'catalog_id'=>SingleProduct::ID,'starts_at'=>$at,'expires_at'=>$at->copy()->addDays((int)$d['days']),'status'=>'DRAFT']);
+   DB::table('bp_audit')->insert(['business_id'=>$id,'action'=>'BUSINESS_DRAFT_CREATED','details'=>json_encode(['by'=>'PLATFORM_SUPERADMIN'],JSON_THROW_ON_ERROR)]);
    return $id;
-  });
- }
- public static function attach(string $id,string $catalog,int $days):void{
-  abort_unless($days>=1&&$days<=3650,422);
-  DB::transaction(function()use($id,$catalog,$days){
-   $b=DB::table('bp_business')->where('id',$id)->lockForUpdate()->first();abort_unless($b,404);abort_unless($b->status==='DRAFT',409);
-   abort_unless(DB::table('bp_catalog')->where('id',$catalog)->sharedLock()->first(),404);
-   abort_if(DB::table('bp_license')->where(['business_id'=>$id,'catalog_id'=>$catalog])->exists(),409);
-   $now=now('UTC');DB::table('bp_license')->insert(['business_id'=>$id,'catalog_id'=>$catalog,'starts_at'=>$now,'expires_at'=>$now->copy()->addDays($days),'status'=>'DRAFT']);
-   DB::table('bp_audit')->insert(['business_id'=>$id,'action'=>'CATALOG_DRAFT_ATTACHED','details'=>json_encode(['catalog_id'=>$catalog,'days'=>$days],JSON_THROW_ON_ERROR)]);
   });
  }
 }

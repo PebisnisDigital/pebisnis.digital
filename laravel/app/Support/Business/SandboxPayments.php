@@ -15,8 +15,8 @@ final class SandboxPayments{
   return DB::transaction(function()use($business,$offerId,$requestId){
    self::lockBusiness($business);
    $old=DB::table('bp_sandbox_order')->where(['business_id'=>$business,'id'=>$requestId])->first();
-   if($old){abort_unless($old->offer_id===$offerId,409);return $old->id;}
-   $offer=DB::table('bp_offer')->where(['business_id'=>$business,'id'=>$offerId,'status'=>'DRAFT'])->lockForUpdate()->first();abort_unless($offer,404);
+   if($old){abort_unless($old->offer_id===$offerId&&SingleProduct::matches($old->catalog_id),409);return $old->id;}
+   $offer=DB::table('bp_offer')->where(['business_id'=>$business,'id'=>$offerId,'status'=>'DRAFT'])->lockForUpdate()->first();abort_unless($offer&&SingleProduct::matches($offer->catalog_id),404);
    $license=DB::table('bp_license')->where(['business_id'=>$business,'catalog_id'=>$offer->catalog_id,'status'=>'DRAFT'])->first();abort_unless($license,409);
    abort_unless(LicenseSandbox::allows($business,$offer->catalog_id,LicenseSandbox::clock($business)),409,'Lisensi uji tidak aktif.');
    $scope=['business_id'=>$business,'offer_id'=>$offerId];
@@ -33,7 +33,7 @@ final class SandboxPayments{
   self::guard();
   return DB::transaction(function()use($business,$orderId){
    self::lockBusiness($business);
-   $o=DB::table('bp_sandbox_order')->where(['business_id'=>$business,'id'=>$orderId])->lockForUpdate()->first();abort_unless($o,404);
+   $o=DB::table('bp_sandbox_order')->where(['business_id'=>$business,'id'=>$orderId])->lockForUpdate()->first();abort_unless($o&&SingleProduct::matches($o->catalog_id),404);
    if($o->status==='PAID')return null;
    // Trusted local simulator constructs receipt from immutable order. No public callback or merchant credentials.
    $receipt=['mode'=>'SANDBOX','status'=>'PAID','business_id'=>$business,'order_id'=>$o->id,'currency'=>$o->currency,'amount'=>(int)$o->amount];
@@ -59,7 +59,7 @@ final class SandboxPayments{
   self::guard();
   return DB::transaction(function()use($business,$orderId){
    self::lockBusiness($business);
-   $o=DB::table('bp_sandbox_order')->where(['business_id'=>$business,'id'=>$orderId,'status'=>'PAID'])->lockForUpdate()->first();abort_unless($o,404);
+   $o=DB::table('bp_sandbox_order')->where(['business_id'=>$business,'id'=>$orderId,'status'=>'PAID'])->lockForUpdate()->first();abort_unless($o&&SingleProduct::matches($o->catalog_id),404);
    $ent=['business_id'=>$business,'buyer_id'=>$o->buyer_id,'catalog_id'=>$o->catalog_id];
    abort_unless(DB::table('bp_sandbox_entitlement')->where($ent+['order_id'=>$o->id])->exists(),409);
    $token=self::issue($ent);self::audit($business,'SANDBOX_LINK_REISSUED',$o->id);return $token;
@@ -72,7 +72,7 @@ final class SandboxPayments{
    $candidate=DB::table('bp_sandbox_magic')->where('token_hash',$hash)->first(['business_id']);if(!$candidate)return null;
    $b=DB::table('bp_business')->where('id',$candidate->business_id)->lockForUpdate()->first();if(!$b||$b->status!=='DRAFT')return null;
    $m=DB::table('bp_sandbox_magic')->where(['business_id'=>$b->id,'token_hash'=>$hash])->lockForUpdate()->first();
-   if(!$m||!SandboxPaymentPolicy::redeemable($m,$token,new \DateTimeImmutable('now',new \DateTimeZone('UTC'))))return null;
+   if(!$m||!SingleProduct::matches($m->catalog_id)||!SandboxPaymentPolicy::redeemable($m,$token,new \DateTimeImmutable('now',new \DateTimeZone('UTC'))))return null;
    $key=['business_id'=>$m->business_id,'buyer_id'=>$m->buyer_id,'catalog_id'=>$m->catalog_id];
    $e=DB::table('bp_sandbox_entitlement')->where($key)->first();
    if(!$e||!DB::table('bp_sandbox_order')->where(['business_id'=>$m->business_id,'id'=>$e->order_id,'buyer_id'=>$m->buyer_id,'catalog_id'=>$m->catalog_id,'status'=>'PAID'])->exists())return null;
@@ -83,6 +83,7 @@ final class SandboxPayments{
  public static function library(array $session):?object{
   self::guard();
   foreach(['business_id','buyer_id','catalog_id','grant_hash'] as $k)if(!is_string($session[$k]??null))return null;
+  if(!SingleProduct::matches($session['catalog_id']))return null;
   $key=array_intersect_key($session,array_flip(['business_id','buyer_id','catalog_id']));
   $m=DB::table('bp_sandbox_magic')->where($key)->whereNotNull('used_at')->first();
   if(!$m||!hash_equals($m->token_hash,$session['grant_hash']))return null;

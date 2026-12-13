@@ -1,0 +1,2 @@
+# Merger Stage 06B — Single Product, Multi Business, Multi Bot
+Canonical catalog ID is fixed, original 365 episodes. Existing noncanonical rows remain intact and are excluded from new sales, license operations, scheduler and library. Product create/attach routes and service methods removed; new businesses receive canonical draft license atomically. Existing tenant composite keys retained. No bank account or BuatQRIS credential fields added in this stage; payment remains sandbox only. No schema migration, deletion, live flags, main branch or Original changes. Test pending.

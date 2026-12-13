@@ -39,5 +39,3 @@ Route::get('/admin/aktivasi',[\App\Http\AdminActivation::class,'form'])->name('b
 Route::post('/admin/aktivasi',[\App\Http\AdminActivation::class,'activate'])->middleware('throttle:5,1');
 
 Route::post('/admin/bisnis/edit',[\App\Http\CentralProducts::class,'editBusiness'])->middleware('throttle:15,1');
-Route::post('/admin/produk/simpan',[\App\Http\CentralProducts::class,'saveCatalog'])->middleware('throttle:15,1');
-Route::post('/admin/bisnis/katalog',[\App\Http\CentralProducts::class,'attach'])->middleware('throttle:15,1');

@@ -32,7 +32,7 @@ final class MenuPreview{
    if($menu==='license'){
     if($role!=='OWNER'||!LicenseSandbox::enabled())return $prefix.'Lisensi sandbox belum aktif.';
     $at=LicenseSandbox::clock($business->id);
-    $terms=DB::table('bp_sb_license_term as t')->join('bp_catalog as c','c.id','=','t.catalog_id')->where('t.business_id',$business->id)->get(['t.*','c.title']);
+    $terms=DB::table('bp_sb_license_term as t')->join('bp_catalog as c','c.id','=','t.catalog_id')->where('t.business_id',$business->id)->where('t.catalog_id',SingleProduct::ID)->get(['t.*','c.title']);
     $lines=$terms->map(fn($t)=>$t->title.' · '.LicenseSandboxPolicy::state($t,$at).' · berakhir '.\Carbon\CarbonImmutable::parse($t->expires_at,'UTC')->setTimezone('Asia/Jakarta')->format('d/m/Y H:i').' WIB')->all();
     return $prefix."Lisensi bisnis (uji)\n".($lines?implode("\n",$lines):'Belum ada lisensi uji.')."\nHubungi Admin Pusat untuk perpanjangan.";
    }
@@ -51,12 +51,12 @@ final class MenuPreview{
     return $prefix.$counts."\nPenjualan dan laporan keuangan: belum aktif.";
    }
    if($menu==='materials'){
-    $q=DB::table('bp_license as l')->join('bp_catalog as c','c.id','=','l.catalog_id')->where('l.business_id',$business->id)->select('c.title','c.status','c.expected_episodes','l.status as license_status')->selectSub(DB::table('bp_episode_current as e')->whereColumn('e.catalog_id','c.id')->selectRaw('COUNT(*)'),'published')->limit(10)->get();
+    $q=DB::table('bp_license as l')->join('bp_catalog as c','c.id','=','l.catalog_id')->where('l.business_id',$business->id)->where('l.catalog_id',SingleProduct::ID)->select('c.title','c.status','c.expected_episodes','l.status as license_status')->selectSub(DB::table('bp_episode_current as e')->whereColumn('e.catalog_id','c.id')->selectRaw('COUNT(*)'),'published')->limit(10)->get();
     $lines=$q->map(fn($c)=>$c->title.' — '.$c->published.'/'.$c->expected_episodes.' · '.$c->license_status)->all();
     return $prefix."Katalog bisnis\n".($lines?implode("\n",$lines):'Belum ada katalog.');
    }
    if($menu==='price'){
-    $q=DB::table('bp_offer as o')->join('bp_catalog as c','c.id','=','o.catalog_id')->leftJoin('bp_price_current as cur',function($j){$j->on('cur.business_id','=','o.business_id')->on('cur.offer_id','=','o.id');})->leftJoin('bp_price as p',function($j){$j->on('p.business_id','=','cur.business_id')->on('p.offer_id','=','cur.offer_id')->on('p.revision','=','cur.revision');})->where('o.business_id',$business->id)->limit(10)->get(['c.title','o.currency','p.normal_amount','p.promo_amount']);
+    $q=DB::table('bp_offer as o')->join('bp_catalog as c','c.id','=','o.catalog_id')->leftJoin('bp_price_current as cur',function($j){$j->on('cur.business_id','=','o.business_id')->on('cur.offer_id','=','o.id');})->leftJoin('bp_price as p',function($j){$j->on('p.business_id','=','cur.business_id')->on('p.offer_id','=','cur.offer_id')->on('p.revision','=','cur.revision');})->where('o.business_id',$business->id)->where('o.catalog_id',SingleProduct::ID)->limit(10)->get(['c.title','o.currency','p.normal_amount','p.promo_amount']);
     $lines=$q->map(fn($o)=>$o->title.' — '.($o->normal_amount??'Belum ditetapkan').' '.$o->currency.($o->promo_amount!==null?' / promo '.$o->promo_amount:''))->all();
     return $prefix."Harga tersimpan\n".($lines?implode("\n",$lines):'Belum ada penawaran.')."\nDraft harga: /harga IDR 150000 75000 7 atau /harga XTR 100. Konfirmasi diperlukan.";
    }
@@ -68,7 +68,7 @@ final class MenuPreview{
   $member=DB::table('bp_member')->where(['business_id'=>$business->id,'bot_id'=>$bot->id,'telegram_user_id'=>$actor])->first(['id','paid_status','status']);
   if(!$member)return $prefix.'Belum ada pendaftaran. Preview ini tidak mendaftarkan member otomatis.';
   if($menu==='access')return $prefix.'Status pembelian: '.$member->paid_status.'. Pembeli lunas mendapat magic link 365 episode. Akses belum aktif.';
-  $rows=DB::table('bp_progress as p')->join('bp_catalog as c','c.id','=','p.catalog_id')->where(['p.business_id'=>$business->id,'p.member_id'=>$member->id])->limit(10)->get(['c.title','c.expected_episodes','p.last_completed','p.origin']);
+  $rows=DB::table('bp_progress as p')->join('bp_catalog as c','c.id','=','p.catalog_id')->where(['p.business_id'=>$business->id,'p.member_id'=>$member->id,'p.catalog_id'=>SingleProduct::ID])->limit(10)->get(['c.title','c.expected_episodes','p.last_completed','p.origin']);
   $lines=$rows->map(fn($p)=>$p->title.' — '.($p->origin==='UNKNOWN'?'Menunggu verifikasi progres':$p->last_completed.'/'.$p->expected_episodes))->all();
   return $prefix."Progres belajar\n".($lines?implode("\n",$lines):'Belum ada progres.');
  }

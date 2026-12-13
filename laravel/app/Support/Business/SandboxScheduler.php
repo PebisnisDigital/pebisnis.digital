@@ -17,7 +17,7 @@ final class SandboxScheduler{
   $at=CarbonImmutable::now('UTC');DB::table('bp_sb_clock')->insert(['business_id'=>$id,'virtual_at'=>$at]);return $at;
  }
  public static function fixture(string $business,string $botId,string $catalog,?string $buyerId,string $origin,?int $last,bool $consent):void{
-  self::guard();DB::transaction(function()use($business,$botId,$catalog,$buyerId,$origin,$last,$consent){
+  self::guard();SingleProduct::require($catalog);DB::transaction(function()use($business,$botId,$catalog,$buyerId,$origin,$last,$consent){
    self::business($business);$at=self::clock($business);
    $bot=DB::table('bp_bot')->where(['business_id'=>$business,'id'=>$botId])->first(['status','telegram_bot_id']);
    abort_unless($bot&&in_array($bot->status,['DRAFT','VERIFIED'],true)&&BotConnection::approved((string)$bot->telegram_bot_id),409,'Gunakan bot baru yang diizinkan.');
@@ -37,7 +37,7 @@ final class SandboxScheduler{
    DB::table('bp_sb_clock')->where('business_id',$business)->update(['virtual_at'=>$at]);
    $result=['planned'=>0,'sent'=>0,'retried'=>0,'failed'=>0,'cancelled'=>0,'deleted'=>0];
    // Work only synthetic rows. No real chat IDs, token decrypt, media bytes, API or outbound queue.
-   $schedules=DB::table('bp_sb_schedule as s')->join('bp_sandbox_buyer as u',function($j){$j->on('u.business_id','=','s.business_id')->on('u.id','=','s.buyer_id')->on('u.catalog_id','=','s.catalog_id');})->where('s.business_id',$business)->where(function($q)use($at){$q->where('s.next_due_at','<=',$at)->orWhere('s.followup_due_at','<=',$at);});
+   $schedules=DB::table('bp_sb_schedule as s')->join('bp_sandbox_buyer as u',function($j){$j->on('u.business_id','=','s.business_id')->on('u.id','=','s.buyer_id')->on('u.catalog_id','=','s.catalog_id');})->where('s.business_id',$business)->where('s.catalog_id',SingleProduct::ID)->where(function($q)use($at){$q->where('s.next_due_at','<=',$at)->orWhere('s.followup_due_at','<=',$at);});
    $schedules->whereIn('u.status',['FREE','PENDING'])->where(function($q)use($at){
     $q->where(function($q)use($at){$q->where('u.daily_enabled',1)->where('s.state','READY')->where('s.origin','<>','UNKNOWN')->where('s.next_due_at','<=',$at);})
       ->orWhere(function($q)use($at){$q->where('u.status','PENDING')->where('u.followup_enabled',1)->whereIn('s.state',['READY','COMPLETE'])->where('s.origin','<>','UNKNOWN')->where('s.followup_due_at','<=',$at);});

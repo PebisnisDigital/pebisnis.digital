@@ -5,14 +5,16 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
+use App\Support\Business\SingleProduct;
 final class BusinessAdmin{
- public const MENUS=['dashboard'=>'Dashboard','saya'=>'Bisnis Saya','mitra'=>'Mitra Bisnis','tambah'=>'Tambah Bisnis','produk'=>'Produk & Katalog','materi'=>'Bank Materi Pusat','lisensi'=>'Paket & Lisensi','bot'=>'Bot Telegram','statistik'=>'Statistik Global','pendapatan'=>'Pendapatan Platform','pembayaran'=>'Pembayaran Uji','cs'=>'Customer Service','scheduler'=>'Scheduler Uji','monitor'=>'Monitoring Sistem','pengaturan'=>'Pengaturan','member'=>'Data Member','transaksi'=>'Transaksi Uji','kalender'=>'Kalender Konten','riwayat'=>'Riwayat Kirim Uji','broadcast'=>'Preview Broadcast','followup'=>'Preview Follow Up'];
+ public const MENUS=['dashboard'=>'Dashboard','saya'=>'Bisnis Saya','mitra'=>'Mitra Bisnis','tambah'=>'Tambah Bisnis','materi'=>'Bank Materi Pusat','lisensi'=>'Paket & Lisensi','bot'=>'Bot Telegram','statistik'=>'Statistik Global','pendapatan'=>'Pendapatan Platform','pembayaran'=>'Pembayaran Uji','cs'=>'Customer Service','scheduler'=>'Scheduler Uji','monitor'=>'Monitoring Sistem','pengaturan'=>'Pengaturan','member'=>'Data Member','transaksi'=>'Transaksi Uji','kalender'=>'Kalender Konten','riwayat'=>'Riwayat Kirim Uji','broadcast'=>'Preview Broadcast','followup'=>'Preview Follow Up'];
  public static function ready():bool{
   if(getenv('BUSINESS_ADMIN_ENABLED')!=='1'||!\App\Support\Business\RuntimeGuard::check('bp_web'))return false;
   try{
    if(!DB::getSchemaBuilder()->hasTable('bp_migrations'))return false;
    foreach(['bp_business','bp_bot','bp_owner','bp_catalog','bp_episode','bp_episode_current','bp_license','bp_offer','bp_price','bp_price_current','bp_member','bp_progress','bp_audit','bp_owner_invite','bp_menu_preview','bp_price_draft','bp_price_update','bp_cs_thread','bp_cs_message','bp_cs_template','bp_sandbox_buyer','bp_sandbox_order','bp_sandbox_ledger','bp_sandbox_entitlement','bp_sandbox_magic','bp_catalog_source','bp_sb_clock','bp_sb_schedule','bp_sb_job','bp_sb_message','bp_sb_delivery_log','bp_sb_report','bp_sb_license_plan','bp_sb_license_term','bp_sb_license_order','bp_sb_license_reminder','bp_admin_account'] as $t)if(!DB::getSchemaBuilder()->hasTable($t))return false;
    if(!DB::getSchemaBuilder()->hasColumns('bp_bot',['connection_state','checked_at','pending_updates','last_owner_update_at']))return false;
+   if(!SingleProduct::exists())return false;
    $who=DB::selectOne('SELECT CURRENT_USER() AS account');
    return is_string($who->account??null)&&str_starts_with($who->account,'bp_web@');
   }catch(\Throwable){return false;}
@@ -58,6 +60,7 @@ final class BusinessAdmin{
  }
  public function page(Request $r){
   self::gate();if(!self::authorized($r))return redirect('/login');
+  if($r->query('menu')==='produk')return redirect('/admin?menu=materi');
   $tab=$r->query('menu','dashboard');abort_unless(is_string($tab)&&array_key_exists($tab,self::MENUS),404);
   $data=['tab'=>$tab,'menus'=>self::MENUS,'email'=>self::credentials()[0],'stats'=>[],'businesses'=>collect(),'catalogs'=>collect(),'licenses'=>collect(),'bots'=>collect(),'selected'=>null,'owners'=>collect(),'offers'=>collect(),'episodes'=>collect(),'audits'=>collect(),'eligibleBots'=>collect(),'invites'=>collect(),'ownerLink'=>null,'connectionEnabled'=>\App\Support\Business\BotConnection::enabled(),'businessBots'=>collect(),'menuPreviews'=>collect()];
   if($tab==='dashboard'){
@@ -76,31 +79,29 @@ final class BusinessAdmin{
     $selected=DB::table('bp_business')->where('id',$id);
     if($tab==='saya')$selected->where('kind','FIRST_PARTY');if($tab==='mitra')$selected->where('kind','PARTNER');
     $data['selected']=$selected->first();abort_unless($data['selected'],404);
-    $data['businessLicenses']=DB::table('bp_license as l')->join('bp_catalog as c','c.id','=','l.catalog_id')->where('l.business_id',$id)->get(['c.id','c.title','l.status','l.expires_at']);
-    $data['availableCatalogs']=DB::table('bp_catalog')->whereNotIn('id',$data['businessLicenses']->pluck('id'))->orderBy('title')->get(['id','title']);
+    $data['businessLicenses']=DB::table('bp_license as l')->join('bp_catalog as c','c.id','=','l.catalog_id')->where('l.business_id',$id)->where('l.catalog_id',SingleProduct::ID)->get(['c.id','c.title','l.status','l.expires_at']);
     $data['owners']=DB::table('bp_owner')->where('business_id',$id)->get(['telegram_user_id','role','verified_at','revoked_at']);
     $data['menuPreviews']=DB::table('bp_menu_preview as p')->join('bp_bot as t',function($j){$j->on('t.id','=','p.bot_id')->on('t.business_id','=','p.business_id');})->where('p.business_id',$id)->orderByDesc('p.updated_at')->limit(20)->get(['t.username','p.mode','p.menu','p.payload','p.updated_at']);
     $data['businessBots']=DB::table('bp_bot')->where('business_id',$id)->get(['id','username','telegram_bot_id','status','connection_state','checked_at','pending_updates','last_owner_update_at']);
     $data['eligibleBots']=$data['businessBots']->filter(fn($t)=>$t->status==='VERIFIED'&&$t->connection_state==='CONNECTED'&&\App\Support\Business\BotConnection::approved((string)$t->telegram_bot_id));
     $data['invites']=DB::table('bp_owner_invite')->where('business_id',$id)->orderByDesc('created_at')->limit(10)->get(['telegram_user_id','expires_at','used_at','revoked_at']);
     $link=$r->session()->pull('bp_owner_link');if(is_array($link)&&($link['business']??null)===$id)$data['ownerLink']=$link['url'];
-    $data['offers']=DB::table('bp_offer as o')->join('bp_catalog as c','c.id','=','o.catalog_id')->leftJoin('bp_price_current as cur',function($j){$j->on('cur.business_id','=','o.business_id')->on('cur.offer_id','=','o.id');})->leftJoin('bp_price as p',function($j){$j->on('p.business_id','=','cur.business_id')->on('p.offer_id','=','cur.offer_id')->on('p.revision','=','cur.revision');})->where('o.business_id',$id)->get(['c.title','o.currency','o.status','p.normal_amount','p.promo_amount']);
+    $data['offers']=DB::table('bp_offer as o')->join('bp_catalog as c','c.id','=','o.catalog_id')->leftJoin('bp_price_current as cur',function($j){$j->on('cur.business_id','=','o.business_id')->on('cur.offer_id','=','o.id');})->leftJoin('bp_price as p',function($j){$j->on('p.business_id','=','cur.business_id')->on('p.offer_id','=','cur.offer_id')->on('p.revision','=','cur.revision');})->where('o.business_id',$id)->where('o.catalog_id',SingleProduct::ID)->get(['c.title','o.currency','o.status','p.normal_amount','p.promo_amount']);
    }
   }
-  if(in_array($tab,['materi','tambah','lisensi'],true))$data['catalogs']=DB::table('bp_catalog as c')->select('c.id','c.title','c.status','c.expected_episodes')->selectSub(DB::table('bp_episode as e')->whereColumn('e.catalog_id','c.id')->selectRaw('COUNT(DISTINCT episode)'),'imported')->selectSub(DB::table('bp_episode_current as p')->whereColumn('p.catalog_id','c.id')->selectRaw('COUNT(*)'),'published')->orderBy('c.title')->get();
-  if($tab==='produk')$data+=\App\Http\CentralProducts::data();
+  if(in_array($tab,['materi','tambah','lisensi'],true))$data['catalogs']=DB::table('bp_catalog as c')->where('c.id',SingleProduct::ID)->select('c.id','c.title','c.status','c.expected_episodes')->selectSub(DB::table('bp_episode as e')->whereColumn('e.catalog_id','c.id')->selectRaw('COUNT(DISTINCT episode)'),'imported')->selectSub(DB::table('bp_episode_current as p')->whereColumn('p.catalog_id','c.id')->selectRaw('COUNT(*)'),'published')->orderBy('c.title')->get();
   if($tab==='materi'){
-   $id=$r->query('katalog');if($id!==null){abort_unless(is_string($id)&&Str::isUuid($id)&&$data['catalogs']->contains('id',$id),404);
+   $id=$r->query('katalog',SingleProduct::ID);if($id!==null){abort_unless(is_string($id)&&Str::isUuid($id)&&$data['catalogs']->contains('id',$id),404);
     $data['episodes']=DB::table('bp_episode as e')->where('e.catalog_id',$id)->whereNotExists(function($q){$q->selectRaw('1')->from('bp_episode as n')->whereColumn('n.catalog_id','e.catalog_id')->whereColumn('n.episode','e.episode')->whereColumn('n.revision','>','e.revision');})->orderBy('e.episode')->get(['e.episode','e.title','e.pillar','e.revision','e.published_at']);
    }
   }
-  if($tab==='lisensi')$data['licenses']=DB::table('bp_license as l')->join('bp_business as b','b.id','=','l.business_id')->join('bp_catalog as c','c.id','=','l.catalog_id')->orderByDesc('l.expires_at')->paginate(25,['l.business_id','l.catalog_id','l.status','l.starts_at','l.expires_at','b.name','c.title'])->appends(['menu'=>'lisensi']);
+  if($tab==='lisensi')$data['licenses']=DB::table('bp_license as l')->join('bp_business as b','b.id','=','l.business_id')->join('bp_catalog as c','c.id','=','l.catalog_id')->where('l.catalog_id',SingleProduct::ID)->orderByDesc('l.expires_at')->paginate(25,['l.business_id','l.catalog_id','l.status','l.starts_at','l.expires_at','b.name','c.title'])->appends(['menu'=>'lisensi']);
   if($tab==='bot')$data['bots']=DB::table('bp_bot as t')->join('bp_business as b','b.id','=','t.business_id')->orderBy('b.name')->paginate(25,['b.name','t.username','t.telegram_bot_id','t.status','t.connection_state','t.checked_at','t.pending_updates','t.last_owner_update_at'])->appends(['menu'=>'bot']);
   if($tab==='monitor')$data['audits']=DB::table('bp_audit as a')->join('bp_business as b','b.id','=','a.business_id')->orderByDesc('a.id')->limit(50)->get(['b.name','a.action','a.created_at']);
   if($tab==='cs')$data+=self::csData($r);
   if($tab==='pembayaran'){
    $data['paymentEnabled']=\App\Support\Business\SandboxPayments::enabled();
-   $data['paymentOffers']=DB::table('bp_offer as o')->join('bp_business as b','b.id','=','o.business_id')->join('bp_catalog as c','c.id','=','o.catalog_id')->join('bp_price_current as p',function($j){$j->on('p.business_id','=','o.business_id')->on('p.offer_id','=','o.id');})->where(['b.status'=>'DRAFT','o.status'=>'DRAFT'])->get(['b.name','o.business_id','o.id','c.title','o.currency','p.revision']);
+   $data['paymentOffers']=DB::table('bp_offer as o')->join('bp_business as b','b.id','=','o.business_id')->join('bp_catalog as c','c.id','=','o.catalog_id')->join('bp_price_current as p',function($j){$j->on('p.business_id','=','o.business_id')->on('p.offer_id','=','o.id');})->where(['b.status'=>'DRAFT','o.status'=>'DRAFT','o.catalog_id'=>SingleProduct::ID])->get(['b.name','o.business_id','o.id','c.title','o.currency','p.revision']);
    $data['paymentOrders']=DB::table('bp_sandbox_order as o')->join('bp_business as b','b.id','=','o.business_id')->join('bp_sandbox_buyer as u',function($j){$j->on('u.business_id','=','o.business_id')->on('u.id','=','o.buyer_id');})->orderByDesc('o.created_at')->paginate(25,['o.*','b.name','u.daily_enabled','u.followup_enabled'])->appends(['menu'=>'pembayaran']);
    $data['paymentTotals']=DB::table('bp_sandbox_ledger')->groupBy('currency')->selectRaw('currency,COUNT(*) AS paid_count,SUM(amount) AS total')->get();
    $data['paymentLink']=$r->session()->pull('bp_sandbox_link');
@@ -112,8 +113,8 @@ final class BusinessAdmin{
    $id=$data['scheduleBusiness'];
    $data['scheduleClock']=$id?DB::table('bp_sb_clock')->where('business_id',$id)->value('virtual_at'):null;
    $data['scheduleBots']=$id?DB::table('bp_bot')->where('business_id',$id)->get(['id','username']):collect();
-   $data['scheduleCatalogs']=$id?DB::table('bp_license as l')->join('bp_catalog as c','c.id','=','l.catalog_id')->where(['l.business_id'=>$id,'l.status'=>'DRAFT'])->get(['c.id','c.title']):collect();
-   $data['scheduleBuyers']=$id?DB::table('bp_sandbox_buyer as u')->where('u.business_id',$id)->whereNotExists(function($q){$q->selectRaw('1')->from('bp_sb_schedule as s')->whereColumn('s.business_id','u.business_id')->whereColumn('s.buyer_id','u.id');})->get(['u.id','u.catalog_id','u.status']):collect();
+   $data['scheduleCatalogs']=$id?DB::table('bp_license as l')->join('bp_catalog as c','c.id','=','l.catalog_id')->where(['l.business_id'=>$id,'l.status'=>'DRAFT','l.catalog_id'=>SingleProduct::ID])->get(['c.id','c.title']):collect();
+   $data['scheduleBuyers']=$id?DB::table('bp_sandbox_buyer as u')->where('u.business_id',$id)->where('u.catalog_id',SingleProduct::ID)->whereNotExists(function($q){$q->selectRaw('1')->from('bp_sb_schedule as s')->whereColumn('s.business_id','u.business_id')->whereColumn('s.buyer_id','u.id');})->get(['u.id','u.catalog_id','u.status']):collect();
    $data['scheduleRows']=$id?DB::table('bp_sb_schedule as s')->join('bp_bot as t',function($j){$j->on('t.business_id','=','s.business_id')->on('t.id','=','s.bot_id');})->join('bp_sandbox_buyer as u',function($j){$j->on('u.business_id','=','s.business_id')->on('u.id','=','s.buyer_id');})->where('s.business_id',$id)->orderBy('s.buyer_id')->limit(100)->get(['s.*','t.username','u.status as buyer_status']):collect();
    $data['scheduleLogs']=$id?DB::table('bp_sb_delivery_log as l')->join('bp_bot as t',function($j){$j->on('t.business_id','=','l.business_id')->on('t.id','=','l.bot_id');})->where('l.business_id',$id)->orderByDesc('l.id')->limit(100)->get(['l.*','t.username']):collect();
    $data['scheduleResult']=$r->session()->pull('bp_scheduler_result');
@@ -135,7 +136,7 @@ final class BusinessAdmin{
   if($tab==='lisensi'){
    $data['licenseEnabled']=\App\Support\Business\LicenseSandbox::enabled();
    $data['licensePlans']=DB::table('bp_sb_license_plan')->where('active',1)->orderBy('days')->get();
-   $data['licenseTerms']=DB::table('bp_sb_license_term as t')->join('bp_business as b','b.id','=','t.business_id')->join('bp_catalog as c','c.id','=','t.catalog_id')->leftJoin('bp_sb_clock as k','k.business_id','=','t.business_id')->get(['t.*','b.name','c.title','k.virtual_at']);
+   $data['licenseTerms']=DB::table('bp_sb_license_term as t')->join('bp_business as b','b.id','=','t.business_id')->join('bp_catalog as c','c.id','=','t.catalog_id')->leftJoin('bp_sb_clock as k','k.business_id','=','t.business_id')->where('t.catalog_id',SingleProduct::ID)->get(['t.*','b.name','c.title','k.virtual_at']);
    $data['licenseOrders']=DB::table('bp_sb_license_order as o')->join('bp_business as b','b.id','=','o.business_id')->orderByDesc('o.created_at')->limit(50)->get(['o.*','b.name']);
    $data['licenseReminders']=DB::table('bp_sb_license_reminder as r')->join('bp_business as b','b.id','=','r.business_id')->orderByDesc('r.virtual_at')->limit(50)->get(['r.*','b.name']);
    $data['licenseTotal']=DB::table('bp_sb_license_order')->where('status','PAID')->sum('amount');
@@ -145,22 +146,16 @@ final class BusinessAdmin{
  }
  public function create(Request $r){
   self::owner($r);
-  $d=$r->validate(['name'=>'required|string|max:160','slug'=>'required|regex:/^[a-z0-9][a-z0-9-]{2,79}$/D','kind'=>'required|in:FIRST_PARTY,PARTNER','catalog_id'=>'required|uuid','days'=>'required|integer|min:1|max:3650','owner_id'=>'nullable|regex:/^[1-9][0-9]{0,15}$/D']);
+  $d=$r->validate(['name'=>'required|string|max:160','slug'=>'required|regex:/^[a-z0-9][a-z0-9-]{2,79}$/D','kind'=>'required|in:FIRST_PARTY,PARTNER','catalog_id'=>'nullable|uuid','days'=>'required|integer|min:1|max:3650','owner_id'=>'nullable|regex:/^[1-9][0-9]{0,15}$/D']);
   abort_unless(trim($d['name'])!=='',422);
-  $id=(string)Str::uuid();
-  DB::transaction(function()use($d,$id){
-   abort_unless(DB::table('bp_catalog')->where('id',$d['catalog_id'])->sharedLock()->first(),422);
-   abort_if(DB::table('bp_business')->where('slug',$d['slug'])->exists(),409,'Slug sudah dipakai.');
-   DB::table('bp_business')->insert(['id'=>$id,'slug'=>$d['slug'],'name'=>trim($d['name']),'kind'=>$d['kind'],'status'=>'DRAFT']);
-   if(!empty($d['owner_id']))DB::table('bp_owner')->insert(['business_id'=>$id,'telegram_user_id'=>$d['owner_id'],'role'=>'OWNER']);
-   $at=now('UTC');
-   DB::table('bp_license')->insert(['business_id'=>$id,'catalog_id'=>$d['catalog_id'],'starts_at'=>$at,'expires_at'=>$at->copy()->addDays((int)$d['days']),'status'=>'DRAFT']);
-   DB::table('bp_audit')->insert(['business_id'=>$id,'action'=>'BUSINESS_DRAFT_CREATED','details'=>json_encode(['by'=>'PLATFORM_SUPERADMIN'],JSON_THROW_ON_ERROR)]);
-  });
+  if(isset($d['catalog_id']))SingleProduct::require($d['catalog_id']);
+  $d['catalog_id']=SingleProduct::ID;
+  $id=\App\Support\Business\CentralProductDrafts::createBusiness($d);
   return redirect('/admin?menu='.($d['kind']==='FIRST_PARTY'?'saya':'mitra').'&bisnis='.$id)->with('notice','Draft bisnis tersimpan. Bot dan lisensi belum aktif.');
  }
  public function draftLicense(Request $r){
   self::owner($r);$d=$r->validate(['business_id'=>'required|uuid','catalog_id'=>'required|uuid','days'=>'required|integer|min:1|max:3650']);
+  SingleProduct::require($d['catalog_id']);
   DB::transaction(function()use($d){
    $b=DB::table('bp_business')->where('id',$d['business_id'])->lockForUpdate()->first();abort_unless($b&&$b->status==='DRAFT',409);
    $l=DB::table('bp_license')->where(['business_id'=>$b->id,'catalog_id'=>$d['catalog_id']])->lockForUpdate()->first();abort_unless($l&&$l->status==='DRAFT',409);
@@ -169,7 +164,6 @@ final class BusinessAdmin{
   });
   return redirect('/admin?menu=lisensi')->with('notice','Durasi draft diperbarui; belum aktif.');
  }
-
  public function assignOwner(Request $r){
   self::owner($r);$d=$r->validate(['business_id'=>'required|uuid','owner_id'=>'required|regex:/^[1-9][0-9]{0,15}$/D']);
   \App\Support\Business\Onboarding::assign($d['business_id'],$d['owner_id']);

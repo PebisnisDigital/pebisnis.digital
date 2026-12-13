@@ -10,8 +10,8 @@ final class MergerOperations{
   abort_unless(BusinessAdmin::canPreview($r),403);
   $f=$r->validate(['bisnis'=>'nullable|uuid','katalog'=>'nullable|uuid','q'=>'nullable|string|max:100']);
   $businesses=DB::table('bp_business')->orderBy('name')->get(['id','name']);
-  $catalogs=DB::table('bp_catalog')->orderBy('title')->get(['id','title','expected_episodes']);
-  $id=$f['bisnis']??null;$cat=$f['katalog']??null;
+  $catalogs=DB::table('bp_catalog')->where('id',\App\Support\Business\SingleProduct::ID)->orderBy('title')->get(['id','title','expected_episodes']);
+  $id=$f['bisnis']??null;$cat=$f['katalog']??($tab==='kalender'?\App\Support\Business\SingleProduct::ID:null);
   abort_unless($id===null||$businesses->contains('id',$id),404);
   abort_unless($cat===null||$catalogs->contains('id',$cat),404);
   $data=['opBusinesses'=>$businesses,'opCatalogs'=>$catalogs,'opBusiness'=>$id,'opCatalog'=>$cat,'opQuery'=>$f['q']??'','opRows'=>collect(),'opCalendar'=>[],'opPreview'=>null];

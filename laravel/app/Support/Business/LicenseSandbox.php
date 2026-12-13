@@ -9,6 +9,7 @@ final class LicenseSandbox{
  public static function enabled():bool{return BusinessAdmin::ready()&&config('business.license_sandbox')===true&&getenv('BUSINESS_SEND_LIVE')!=='1'&&getenv('BUSINESS_PAYMENT_LIVE')!=='1';}
  private static function guard():void{abort_unless(self::enabled(),503,'Lisensi sandbox terkunci.');}
  private static function lock(string $business,string $catalog):void{
+  SingleProduct::require($catalog);
   $b=DB::table('bp_business')->where('id',$business)->lockForUpdate()->first();abort_unless($b&&$b->status==='DRAFT',409);
   abort_unless(DB::table('bp_license')->where(['business_id'=>$business,'catalog_id'=>$catalog,'status'=>'DRAFT'])->exists(),404);
  }
@@ -19,7 +20,7 @@ final class LicenseSandbox{
  public static function term(string $business,string $catalog):?object{return DB::table('bp_sb_license_term')->where(['business_id'=>$business,'catalog_id'=>$catalog])->first();}
  public static function allows(string $business,string $catalog,\DateTimeImmutable $at):bool{
   // Preserve earlier test workflows when this module is explicitly disabled.
-  return !self::enabled()||LicenseSandboxPolicy::canOperate(self::term($business,$catalog),$at);
+  return SingleProduct::matches($catalog)&&(!self::enabled()||LicenseSandboxPolicy::canOperate(self::term($business,$catalog),$at));
  }
  public static function plan(string $name,int $days,int $amount):void{
   self::guard();abort_unless(trim($name)!==''&&$days>=1&&$days<=3650&&$amount>=1&&$amount<=999999999,422);
@@ -61,7 +62,7 @@ final class LicenseSandbox{
  }
  public static function tick(string $business,\DateTimeImmutable $at):void{
   if(!self::enabled())return;
-  foreach(DB::table('bp_sb_license_term')->where('business_id',$business)->get() as $t){
+  foreach(DB::table('bp_sb_license_term')->where('business_id',$business)->where('catalog_id',SingleProduct::ID)->get() as $t){
    $expiry=new \DateTimeImmutable($t->expires_at,new \DateTimeZone('UTC'));$m=LicenseSandboxPolicy::reminder($expiry,$at);if(!$m)continue;
    $key=['business_id'=>$business,'catalog_id'=>$t->catalog_id,'expires_at'=>$t->expires_at,'milestone'=>$m];
    if(DB::table('bp_sb_license_reminder')->where($key)->exists())continue;
