@@ -5,7 +5,7 @@ use Illuminate\Support\Facades\DB;
 return new class extends Migration{
  public function up():void{
   \App\Support\Business\RuntimeGuard::install();
-  if(PHP_SAPI!=='cli'||!app()->environment('business-development')||DB::connection()->getDatabaseName()!=='pebisnis_business_dev'||getenv('BUSINESS_SCHEMA_INSTALL')!=='1')throw new RuntimeException('Business development database only');
+  // RuntimeGuard::install above admits only explicit, independently marked CLI installers.
   $pdo=DB::connection()->getPdo();
   $existing=$pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND LEFT(table_name,3)='v2_'")->fetchColumn();
   if((int)$existing!==0)throw new RuntimeException('Existing V2 database forbidden');

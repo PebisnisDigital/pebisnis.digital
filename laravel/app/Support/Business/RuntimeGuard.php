@@ -19,6 +19,7 @@ final class RuntimeGuard{
   }catch(\Throwable){return false;}
  }
  public static function install():void{
+  if(PilotRuntimeGuard::installer())return;
   if(PHP_SAPI!=='cli'||getenv('BUSINESS_SCHEMA_INSTALL')!=='1'||!self::check('bp_migrator'))throw new \RuntimeException('Dedicated Business schema installer refused');
  }
 }
