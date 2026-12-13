@@ -26,7 +26,7 @@ final class PilotS3Import{
     abort_unless(count($row)===count(self::HEAD)&&count($rows)<365,422,'Baris CSV tidak valid.');
     $r=array_combine(self::HEAD,$row);abort_unless(ctype_digit($r['episode'])&&ctype_digit($r['source_image_size']),422,'Nomor episode atau ukuran gambar salah.');
     $r['episode']=(int)$r['episode'];$r['source_image_size']=(int)$r['source_image_size'];
-    $path=$r['image_path'];abort_unless(strlen($path)<=500&&str_starts_with($path,$r['source_workspace_id'].'/')&&!preg_match('/[\x00-\x1f\x7f]/',$path)&&!array_intersect(explode('/',$path),['','.','..']),422,'Path gambar tidak sah.');
+    $path=$r['image_path'];abort_unless(strlen($path)<=500&&str_starts_with($path,'9337ae4d-15f0-4f34-80b0-bb9b7a29c87d/')&&!preg_match('/[\x00-\x1f\x7f]/',$path)&&!array_intersect(explode('/',$path),['','.','..']),422,'Path gambar tidak sah.');
     $r['text_sha256']=hash('sha256',$r['parts_json']);$r['media_bytes']=$r['source_image_size'];$r['media_sha256']=str_repeat('0',64);$rows[]=$r;
    }
   }finally{fclose($fp);}
@@ -46,7 +46,7 @@ final class PilotS3Import{
   }finally{flock($lock,LOCK_UN);fclose($lock);}
  }
  public static function download(string $path,int $size,string $dest):string{
-  if(!self::configured()||$size<1||$size>20971520||!preg_match('~^[a-f0-9-]{36}/[^\\x00-\\x1f]+$~D',$path)||array_intersect(explode('/',$path),['','.','..']))throw new \RuntimeException('SOURCE_CONFIG_OR_PATH');
+  if(!self::configured()||$size<1||$size>20971520||!preg_match('~^9337ae4d-15f0-4f34-80b0-bb9b7a29c87d/[^/\\x00-\\x1f]+$~D',$path)||array_intersect(explode('/',$path),['','.','..']))throw new \RuntimeException('SOURCE_CONFIG_OR_PATH');
   $url=rtrim((string)getenv('BP_SOURCE_S3_ENDPOINT'),'/').'/channel-post-images/'.implode('/',array_map('rawurlencode',explode('/',$path)));
   $fp=fopen($dest,'xb');if(!$fp)throw new \RuntimeException('FILE_OPEN');$count=0;$ch=curl_init($url);
   try{
