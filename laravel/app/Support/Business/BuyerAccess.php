@@ -78,7 +78,17 @@ final class BuyerAccess{
   return DB::table('bp_catalog')->where('id',SingleProduct::ID)->first(['title','expected_episodes']);
  }
  public static function rows(string $biz):object{self::guard();return DB::table('bp_buyer_access')->where('business_id',$biz)->orderByDesc('granted_at')->limit(100)->get(['id','bot_id','telegram_user_id','status','source_kind','source_invoice','granted_at','revoked_at']);}
- public static function link(string $token):string{return 'https://pebisnis-v3-web-staging.up.railway.app/akses#token='.$token;}
+ public static function link(string $token):string{return 'https://pebisnis-v3-web-staging.up.railway.app/akses?redeem=1#token='.$token;}
+ public static function previewLink(string $biz,string $bot,int $uid,array $payload):?string{
+  if(!is_string($payload['magic_encrypted']??null))return null;
+  try{
+   $p=json_decode(\Illuminate\Support\Facades\Crypt::decryptString($payload['magic_encrypted']),true,16,JSON_THROW_ON_ERROR);
+   if(($p['business']??null)!==$biz||($p['bot']??null)!==$bot||($p['uid']??null)!==$uid||!is_string($p['id']??null)||!is_string($p['token']??null))return null;
+   $g=DB::table('bp_buyer_access')->where(['business_id'=>$biz,'bot_id'=>$bot,'telegram_user_id'=>$uid,'id'=>$p['id']])->first();
+   if(!$g||!self::valid($g)||$g->used_at!==null||!$g->token_hash||!hash_equals($g->token_hash,hash('sha256',$p['token']))||!$g->token_expires||!\Carbon\CarbonImmutable::parse($g->token_expires,'UTC')->isFuture())return null;
+   return self::link($p['token']);
+  }catch(\Throwable){return null;}
+ }
  public static function receive(string $bot,string $secret,array $u):bool{
   $m=$u['message']??null;$raw=$m['text']??null;$cb=$u['callback_query']??null;$isCb=($cb['data']??null)==='bp:c:access';
   if(!$isCb&&(!is_string($raw)||!preg_match('/^\/(?:klaim|akses)(?: |$)/D',$raw)))return false;
@@ -92,14 +102,18 @@ final class BuyerAccess{
    if($isCb&&(($msg['from']['id']??null)!==(int)$t->telegram_bot_id||($msg['from']['is_bot']??null)!==true))return;
    $key=['business_id'=>$b->id,'bot_id'=>$bot,'mode'=>'CUSTOMER'];$prev=DB::table('bp_menu_preview')->where($key)->lockForUpdate()->first();
    if($prev&&(int)$prev->update_id>=$update&&\Carbon\CarbonImmutable::parse($prev->updated_at,'UTC')->gt(now('UTC')->subDays(7)))return;
-   $text='Kaitkan invoice pribadi sebelum lunas: /klaim MANUAL atau QRIS ID-INVOICE TOKEN. Jangan kirim ke grup.';
+   $encrypted=null;$text='Kaitkan invoice pribadi sebelum lunas: /klaim MANUAL atau QRIS ID-INVOICE TOKEN. Jangan kirim ke grup.';
    if(!$isCb&&preg_match('/^\/klaim (MANUAL|QRIS) ([a-f0-9-]{36}) ([a-f0-9]{64})$/D',$raw,$p)&&Str::isUuid($p[2])){
     self::bind($b->id,$bot,$uid,$p[1],$p[2],$p[3]);$text='Invoice terhubung ke akun Telegram Anda. Setelah pembayaran uji disetujui, buka Akses Materi Saya.';
    }elseif($isCb||$raw==='/akses'){
     $g=DB::table('bp_buyer_access')->where(['business_id'=>$b->id,'bot_id'=>$bot,'telegram_user_id'=>$uid,'catalog_id'=>SingleProduct::ID,'status'=>'GRANTED'])->first();
-    $text=$g?'Magic Link uji pribadi (30 menit, sekali pakai): '.self::link(self::issue($b->id,$g->id,$bot,$uid)):'Belum ada hak akses aktif pada bot ini. Hubungi admin jika pembayaran sudah disetujui.';
+    if($g){
+     $token=self::issue($b->id,$g->id,$bot,$uid);
+     $encrypted=\Illuminate\Support\Facades\Crypt::encryptString(json_encode(['business'=>$b->id,'bot'=>$bot,'uid'=>$uid,'id'=>$g->id,'token'=>$token],JSON_THROW_ON_ERROR));
+     $text='Magic Link uji pribadi (30 menit, sekali pakai). Link tersedia pada preview Superadmin.';
+    }else $text='Belum ada hak akses aktif pada bot ini. Hubungi admin jika pembayaran sudah disetujui.';
    }
-   DB::table('bp_menu_preview')->updateOrInsert($key,['actor_telegram_id'=>$uid,'update_id'=>$update,'menu'=>'access','payload'=>json_encode(['text'=>"PREVIEW — PENGIRIMAN OFF\n".$text,'reply_markup'=>BotMenu::keyboard('CUSTOMER','access')],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),'updated_at'=>now('UTC')]);
+   DB::table('bp_menu_preview')->updateOrInsert($key,['actor_telegram_id'=>$uid,'update_id'=>$update,'menu'=>'access','payload'=>json_encode(['text'=>"PREVIEW — PENGIRIMAN OFF\n".$text,'reply_markup'=>BotMenu::keyboard('CUSTOMER','access')]+($encrypted!==null?['magic_encrypted'=>$encrypted]:[]),JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),'updated_at'=>now('UTC')]);
   });}catch(\Symfony\Component\HttpKernel\Exception\HttpExceptionInterface $e){}
   return true;
  }

@@ -8,7 +8,12 @@ use App\Support\Business\CatalogBundle;
 final class SandboxBuyer{
  public function enter(){abort_unless(SandboxPayments::enabled(),404);return view('business.sandbox-access',['library'=>null]);}
  public function access(Request $r){
-  if(is_array($r->session()->get('bp_buyer_grant')))return $this->buyerFeed($r);
+  if($r->query('redeem')==='1')return view('business.original-access');
+  if(is_array($r->session()->get('bp_buyer_grant'))){
+   if(\App\Support\Business\BuyerAccess::library($r->session()->get('bp_buyer_grant')))return $this->buyerFeed($r);
+   $r->session()->forget(['bp_buyer_grant','bp_sandbox_access']);
+   return view('business.original-access');
+  }
   abort_unless(SandboxPayments::enabled()||\App\Support\Business\BuyerAccess::ready(),404);
   if(is_array($r->session()->get('bp_sandbox_access')))return $this->library($r);
   return view('business.original-access');
@@ -20,7 +25,7 @@ final class SandboxBuyer{
   }
   abort_unless(SandboxPayments::enabled(),403);
   $grant=SandboxPayments::redeem($token);abort_unless($grant,403,'Link uji tidak valid atau sudah digunakan.');
-  $r->session()->regenerate();$r->session()->put('bp_sandbox_access',$grant);return redirect($r->routeIs('bp.original.redeem')?'/akses':'/sandbox/library');
+  $r->session()->regenerate();$r->session()->forget('bp_buyer_grant');$r->session()->put('bp_sandbox_access',$grant);return redirect($r->routeIs('bp.original.redeem')?'/akses':'/sandbox/library');
  }
  public function library(Request $r){
   $grant=$r->session()->get('bp_sandbox_access');abort_unless(is_array($grant),403);

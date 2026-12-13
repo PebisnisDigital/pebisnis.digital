@@ -43,7 +43,7 @@
 <div class="edit-grid">@foreach(['OWNER','CUSTOMER'] as $mode)<div class="telegram-preview"><strong>{{ $mode==='OWNER'?'MENU OWNER':'MENU END USER' }}</strong>@foreach(\App\Support\Business\MenuPreview::keyboard($mode,'home')['inline_keyboard'] as $buttons)<div class="bp-preview-row">@foreach($buttons as $button)<span class="status-pill">{{ $button['text'] }}</span>@endforeach</div>@endforeach</div>@endforeach</div><p>Susunan menu (bukan tombol operasional). Preview webhook terakhir:</p>
 @forelse($menuPreviews as $preview)
 @php($p=json_decode($preview->payload,true))
-<div class="telegram-preview"><small>{{ '@'.$preview->username }} · {{ $preview->mode }} · {{ $preview->updated_at }} UTC</small><div class="message-text">{{ $p['text']??'' }}</div>
+<div class="telegram-preview"><small>{{ '@'.$preview->username }} · {{ $preview->mode }} · {{ $preview->updated_at }} UTC</small><div class="message-text">{{ $p['text']??'' }}</div>@if(isset($p['magic_encrypted']))@php($magicPreview=\App\Support\Business\BuyerAccess::previewLink($selected->id,$preview->bot_id,(int)$preview->actor_telegram_id,$p))@if($magicPreview)<p>Preview pribadi · belum dikirim</p><input readonly value="{{ $magicPreview }}">@else<p>Link sudah tidak berlaku.</p>@endif @endif
 @foreach($p['reply_markup']['inline_keyboard']??[] as $buttons)<div class="bp-preview-row">@foreach($buttons as $button)<span class="status-pill">{{ $button['text'] }}</span>@endforeach</div>@endforeach
 </div>
 @empty<p>Belum ada preview. Memerlukan webhook bot uji dan mode preview aktif.</p>@endforelse

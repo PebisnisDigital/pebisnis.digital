@@ -81,7 +81,7 @@ final class BusinessAdmin{
     $data['selected']=$selected->first();abort_unless($data['selected'],404);
     $data['businessLicenses']=DB::table('bp_license as l')->join('bp_catalog as c','c.id','=','l.catalog_id')->where('l.business_id',$id)->where('l.catalog_id',SingleProduct::ID)->get(['c.id','c.title','l.status','l.expires_at']);
     $data['owners']=DB::table('bp_owner')->where('business_id',$id)->get(['telegram_user_id','role','verified_at','revoked_at']);
-    $data['menuPreviews']=DB::table('bp_menu_preview as p')->join('bp_bot as t',function($j){$j->on('t.id','=','p.bot_id')->on('t.business_id','=','p.business_id');})->where('p.business_id',$id)->orderByDesc('p.updated_at')->limit(20)->get(['t.username','p.mode','p.menu','p.payload','p.updated_at']);
+    $data['menuPreviews']=DB::table('bp_menu_preview as p')->join('bp_bot as t',function($j){$j->on('t.id','=','p.bot_id')->on('t.business_id','=','p.business_id');})->where('p.business_id',$id)->orderByDesc('p.updated_at')->limit(20)->get(['t.username','p.bot_id','p.actor_telegram_id','p.mode','p.menu','p.payload','p.updated_at']);
     $profile=DB::table('bp_partner_profile')->where('business_id',$id)->first(['bot_username','bot_telegram_id','bot_token_encrypted']);
     $data['stagedBot']=['username'=>$profile->bot_username??null,'id'=>$profile->bot_telegram_id??null,'hasToken'=>!empty($profile->bot_token_encrypted),'allowed'=>!empty($profile->bot_telegram_id)&&\App\Support\Business\BotConnection::approved((string)$profile->bot_telegram_id)];
     $data['businessBots']=DB::table('bp_bot')->where('business_id',$id)->get(['id','username','telegram_bot_id','status','connection_state','checked_at','pending_updates','last_owner_update_at']);

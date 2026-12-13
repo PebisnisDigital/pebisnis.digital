@@ -40,11 +40,11 @@ try{
  ck($g&&$g->status==='GRANTED'&&$g->source_kind==='MANUAL'&&(int)$g->telegram_user_id===20001,'manual approval automatically grants');
  ck(A::settled($a,'MANUAL',$i['id'])===$g->id&&A::rows($a)->count()===1,'settlement replay no duplicate');
  accessHook($ta,$sa,2,20002,'/akses');ck(!str_contains(accessPreview($a,$ta)['text'],'#token='),'other buyer cannot receive link');
- accessHook($ta,$sa,3,20001,'/akses');$p=accessPreview($a,$ta);preg_match('/#token=([a-f0-9]{64})/',$p['text'],$m);ck(isset($m[1])&&str_contains($p['text'],'PENGIRIMAN OFF'),'own bot magic link preview');
- $token=$m[1];$record=DB::table('bp_buyer_access')->where('id',$g->id)->first();ck($record->token_hash===hash('sha256',$token)&&$record->token_hash!==$token,'token stored as hash');
+ accessHook($ta,$sa,3,20001,'/akses');$p=accessPreview($a,$ta);$previewLink=A::previewLink($a,$ta,20001,$p);preg_match('/#token=([a-f0-9]{64})/',(string)$previewLink,$m);ck(isset($m[1])&&str_contains($p['text'],'PENGIRIMAN OFF'),'own bot magic link preview');
+ $token=$m[1];ck(!str_contains(json_encode($p),$token)&&isset($p['magic_encrypted']),'preview token encrypted at rest');ck(A::previewLink($a,$ta,20002,$p)===null,'preview token scoped to buyer');$record=DB::table('bp_buyer_access')->where('id',$g->id)->first();ck($record->token_hash===hash('sha256',$token)&&$record->token_hash!==$token,'token stored as hash');
  ck(A::redeem(str_repeat('0',64))===null,'random magic token rejected');
  $grant=A::redeem($token);ck(is_array($grant)&&A::library($grant)->expected_episodes==365,'one-time link grants central catalog');
- ck(A::redeem($token)===null,'magic link replay denied');
+ ck(A::redeem($token)===null,'magic link replay denied');ck(A::previewLink($a,$ta,20001,$p)===null,'used preview link hidden');
  $bad=$grant;$bad['business_id']=$b;ck(A::library($bad)===null,'session cross tenant denied');
  $bad=$grant;$bad['grant_hash']=str_repeat('a',64);ck(A::library($bad)===null,'session hash mismatch denied');
  deny(fn()=>A::issue($b,$g->id),409,'admin cross tenant reissue denied');
@@ -61,9 +61,9 @@ try{
  $fail=Q::issue($b,aid());A::bind($b,$tb,20003,'QRIS',$fail['id'],$fail['token']);Q::simulate($b,$fail['id'],'failed');ck(A::rows($b)->count()===1,'failed QRIS no grant');
  $new=A::issue($a,$g->id);$grant=A::redeem($new);
  $app['session']->driver()->start();$app['view']->share('errors',new \Illuminate\Support\ViewErrorBag());$req=\Illuminate\Http\Request::create('/akses','GET');$req->setLaravelSession($app['session']->driver());$req->session()->put('bp_buyer_grant',$grant);
- $view=(new SandboxBuyer())->access($req);$html=$view->render();ck(str_contains($html,'AKSES PEMBELI UJI')&&str_contains($html,'ig-photo-grid')&&str_contains($html,'Materi asli tetap terkunci'),'Instagram shell with Original content locked');
+ $fresh=\Illuminate\Http\Request::create('/akses?redeem=1','GET');$fresh->setLaravelSession($app['session']->driver());ck(str_contains((new SandboxBuyer())->access($fresh)->render(),'Kode magic link'),'new link entry works with existing session');$view=(new SandboxBuyer())->access($req);$html=$view->render();ck(str_contains($html,'AKSES PEMBELI UJI')&&str_contains($html,'ig-photo-grid')&&str_contains($html,'Materi asli tetap terkunci'),'Instagram shell with Original content locked');
  $req2=\Illuminate\Http\Request::create('/admin/mitra/'.$a.'/akses-pembeli','GET');$req2->setLaravelSession($app['session']->driver());deny(fn()=>(new BuyerAccessAdmin())->page($req2,$a),403,'anonymous admin denied');
- A::revoke($a,$g->id);ck(A::library($grant)===null,'revoke invalidates session');deny(fn()=>A::issue($a,$g->id),409,'revoked entitlement cannot reissue');
+ A::revoke($a,$g->id);ck(A::library($grant)===null,'revoke invalidates session');ck(str_contains((new SandboxBuyer())->access($req)->render(),'Kode magic link'),'revoked browser can reach entry');deny(fn()=>A::issue($a,$g->id),409,'revoked entitlement cannot reissue');
  $again=Q::issue($a,aid());A::bind($a,$ta,20001,'QRIS',$again['id'],$again['token']);Q::simulate($a,$again['id'],'success');ck(A::rows($a)->count()===1&&A::rows($a)->first()->status==='REVOKED','duplicate payment does not reinstate revoked access');
  ck(A::rows($b)->first()->status==='GRANTED','revocation isolated');
  ck(DB::table('bp_audit')->whereIn('business_id',[$a,$b])->where('action','BUYER_ACCESS_GRANTED')->count()===2,'grant audit exactly once per tenant');
