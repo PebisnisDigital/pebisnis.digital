@@ -27,7 +27,7 @@ final class MenuPreview{
  }
  public static function keyboard(string $role,string $menu):array{
   $keyboard=BotMenu::keyboard($role,$menu);
-  if($menu==='home')foreach($keyboard['inline_keyboard'] as &$row)foreach($row as &$button){$k=substr($button['callback_data'],5);if(($k==='settings'&&!Branding::ready())||($k==='price'&&config('business.price_preview')!==true)||($k==='license'&&!LicenseSandbox::enabled())||(in_array($k,['reportdaily','reportweekly','reportmonthly'],true)&&!SandboxReports::enabled()))$button['text']='🔒 '.$button['text'];}unset($row,$button);
+  if($menu==='home')foreach($keyboard['inline_keyboard'] as &$row)foreach($row as &$button){$k=substr($button['callback_data'],5);if(($k==='settings'&&!Branding::ready())||($k==='price'&&config('business.price_preview')!==true)||($k==='license'&&!LicenseSandbox::enabled())||(in_array($k,['reportdaily','reportweekly','reportmonthly'],true)&&!BusinessAnalytics::ready()))$button['text']='🔒 '.$button['text'];}unset($row,$button);
   return $keyboard;
  }
  private static function text(object $business,object $bot,int $actor,string $role,string $menu):string{
@@ -43,18 +43,19 @@ final class MenuPreview{
     return $prefix."Lisensi bisnis (uji)\n".($lines?implode("\n",$lines):'Belum ada lisensi uji.')."\nHubungi Admin Pusat untuk perpanjangan.";
    }
    if(in_array($menu,['reportdaily','reportweekly','reportmonthly'],true)){
-    if($role!=='OWNER'||!SandboxReports::enabled())return $prefix.'🔒 Laporan sandbox belum aktif.';
-    $period=substr($menu,6);
-    $saved=DB::table('bp_sb_report')->where(['business_id'=>$business->id,'period'=>$period])->orderByDesc('period_start')->first(['preview_text']);
-    if($saved)return $prefix.$saved->preview_text;
-    return $prefix.SandboxReports::text(SandboxReports::build($business->id,$period,new \DateTimeImmutable('now',new \DateTimeZone('UTC'))));
+    if($role!=='OWNER'||!BusinessAnalytics::ready())return $prefix.'🔒 Laporan belum siap.';
+    return $prefix.BusinessAnalytics::reportText(BusinessAnalytics::report($business->id,substr($menu,6),new \DateTimeImmutable('now',new \DateTimeZone('UTC'))));
    }
    if(in_array($menu,['dashboard','members','sales'],true)){
-    $q=DB::table('bp_member')->where('business_id',$business->id);
-    $counts="Total member: ".(clone $q)->count()."\nGratis: ".(clone $q)->where('paid_status','FREE')->count()."\nMenunggu bayar: ".(clone $q)->where('paid_status','PENDING')->count()."\nLunas: ".(clone $q)->where('paid_status','PAID')->count();
-    if($menu==='members')return $prefix.$counts;
-    if($menu==='sales')return $prefix."🔒 Omzet & Profit belum aktif.\n".$counts."\nJumlah di atas hanya status member, bukan transaksi atau profit.";
-    return $prefix.$counts."\nPenjualan dan laporan keuangan: belum aktif.";
+    if(!BusinessAnalytics::ready())return $prefix.'🔒 Dashboard belum siap.';
+    if($menu==='sales'&&$role!=='OWNER')return $prefix.'Akses ditolak.';
+    $d=BusinessAnalytics::snapshot($business->id);
+    $text=BusinessAnalytics::text($d,$role==='OWNER'&&$menu!=='members');
+    if($menu==='sales'){
+     $text.="\n5 invoice terakhir:";
+     foreach(BusinessAnalytics::history($business->id,5) as $t)$text.="\n".$t->method.' · '.$t->state.' · '.BusinessAnalytics::rupiah((int)$t->amount).' · '.substr($t->id,0,8);
+    }
+    return $prefix.$text;
    }
    if($menu==='materials'){
     $q=DB::table('bp_license as l')->join('bp_catalog as c','c.id','=','l.catalog_id')->where('l.business_id',$business->id)->where('l.catalog_id',SingleProduct::ID)->select('c.title','c.status','c.expected_episodes','l.status as license_status')->selectSub(DB::table('bp_episode_current as e')->whereColumn('e.catalog_id','c.id')->selectRaw('COUNT(*)'),'published')->limit(10)->get();

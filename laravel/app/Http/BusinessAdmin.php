@@ -64,7 +64,7 @@ final class BusinessAdmin{
   $tab=$r->query('menu','dashboard');abort_unless(is_string($tab)&&array_key_exists($tab,self::MENUS),404);
   $data=['tab'=>$tab,'menus'=>self::MENUS,'email'=>self::credentials()[0],'stats'=>[],'businesses'=>collect(),'catalogs'=>collect(),'licenses'=>collect(),'bots'=>collect(),'selected'=>null,'owners'=>collect(),'offers'=>collect(),'episodes'=>collect(),'audits'=>collect(),'eligibleBots'=>collect(),'invites'=>collect(),'ownerLink'=>null,'connectionEnabled'=>\App\Support\Business\BotConnection::enabled(),'businessBots'=>collect(),'menuPreviews'=>collect()];
   if($tab==='dashboard'){
-   $data['stats']=['Total bisnis'=>DB::table('bp_business')->count(),'Mitra aktif'=>DB::table('bp_business')->where(['kind'=>'PARTNER','status'=>'ACTIVE'])->count(),'Bot terverifikasi'=>DB::table('bp_bot')->where('status','VERIFIED')->count(),'Total member'=>DB::table('bp_member')->count()];
+   $data['stats']=['Total bisnis'=>DB::table('bp_business')->count(),'Mitra aktif'=>DB::table('bp_business')->where(['kind'=>'PARTNER','status'=>'ACTIVE'])->count(),'Bot terverifikasi'=>DB::table('bp_bot')->where('status','VERIFIED')->count(),'Member unik uji'=>\App\Support\Business\BusinessAnalytics::ready()?\App\Support\Business\BusinessAnalytics::snapshot(null)['members']['total']:DB::table('bp_member')->count()];
   }
   if(in_array($tab,['dashboard','saya','mitra'],true)){
    $filters=$r->validate(['q'=>'nullable|string|max:100','status'=>'nullable|in:DRAFT,ACTIVE,SUSPENDED']);
