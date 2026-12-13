@@ -81,7 +81,7 @@ try{
  $t0=CarbonImmutable::now('UTC');
  ck(K::tick($a['biz'],$t0->addMinutes(65),true)['retry']===1,'manual followup queued');
  ck(K::tick($b['biz'],$t0->addMinutes(12),true)['retry']===1,'QRIS followup queued');
- M::submit($i['id'],$i['token'],'INT-'.$s,proof(81));M::decide($a['biz'],$a['bot'],$a['owner'],$i['id'],'APPROVED');Q::simulate($b['biz'],$q['id'],'success');
+ M::submit($i['id'],$i['token'],'INT-'.$s,proof(81));$review=M::reviewLink($a['biz'],$a['bot'],$a['owner'],$i['id']);$grant=M::reviewRedeem($i['id'],$review);M::decide($a['biz'],$a['bot'],$a['owner'],$i['id'],'APPROVED',$grant);Q::simulate($b['biz'],$q['id'],'success');
  foreach([$a,$b] as $t){ck(member($t,20001)->paid_status==='PAID'&&progress($t,20001)->state==='HOLD','settlement sync and stop '.$t['amount']);ck(A::rows($t['biz'])->count()===1,'single entitlement '.$t['amount']);}
  ck(K::tick($a['biz'],$t0->addMinutes(66))['skipped']===1&&K::tick($b['biz'],$t0->addMinutes(13))['skipped']===1,'paid followup retries skipped');
  ck(member($center,20001)->paid_status==='FREE'&&progress($center,20001)->state==='READY'&&A::rows($center['biz'])->isEmpty(),'same user center remains unpaid');
@@ -126,6 +126,6 @@ try{
  ck(!array_diff($calls,['getMe','getWebhookInfo','setWebhook']),'only mocked connection API; no send/payment transport');
  DB::rollBack();foreach($counts as $table=>$n)ck(DB::table($table)->count()===$n,'rollback '.$table);
  ck(C::inventory()===$inventory&&B::snapshot(null)['turnover']===$baseline['turnover'],'baseline inventory and turnover restored');
-}catch(Throwable $e){$failed=true;echo 'FAIL '.($e instanceof RuntimeException&&!($e instanceof \Illuminate\Database\QueryException)?$e->getMessage():get_class($e)).' at '.basename($e->getFile()).':'.$e->getLine()."\n";}
+}catch(Throwable $e){$failed=true;echo 'FAIL '.($e instanceof RuntimeException&&!($e instanceof \Illuminate\Database\QueryException)?$e->getMessage():get_class($e)).' at '.basename($e->getFile()).':'.$e->getLine().($e instanceof HttpExceptionInterface?' HTTP '.$e->getStatusCode():'')."\n";foreach(array_slice($e->getTrace(),0,6) as $frame)echo 'TRACE '.basename($frame['file']??'').':'.($frame['line']??0).' '.($frame['function']??'')."\n";}
 finally{while(DB::transactionLevel()>$level)DB::rollBack();@unlink($file);}
 if($failed)exit(1);echo "BP_INTEGRATION_PASS: 3 tenants, onboarding, content, payments, access, notifications, campaigns, license and admin renders; rollback; LIVE OFF\n";
