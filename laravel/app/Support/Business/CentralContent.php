@@ -39,19 +39,21 @@ final class CentralContent{
  public static function set(string $biz,string $bot,?int $uid,int $hour,bool $enabled):void{
   self::guard();abort_unless($hour>=0&&$hour<=23,422);DB::transaction(function()use($biz,$bot,$uid,$hour,$enabled){ManualPayment::scope($biz,$uid===null?null:$bot,$uid);self::bot($biz,$bot);DB::table('bp_content_schedule')->updateOrInsert(['business_id'=>$biz,'bot_id'=>$bot],['hour_wib'=>$hour,'enabled'=>$enabled?1:0]);if($enabled){$ids=DB::table('bp_member')->where(['business_id'=>$biz,'bot_id'=>$bot])->pluck('id');DB::table('bp_progress')->where(['business_id'=>$biz,'catalog_id'=>SingleProduct::ID,'state'=>'READY'])->whereIn('member_id',$ids)->update(['next_due_at'=>self::due(CarbonImmutable::now('UTC'),$hour,true)]);}DB::table('bp_audit')->insert(['business_id'=>$biz,'actor_telegram_id'=>$uid,'action'=>'CONTENT_SCHEDULE_CHANGED','details'=>json_encode(['bot_id'=>$bot,'hour_wib'=>$hour,'enabled'=>$enabled],JSON_THROW_ON_ERROR)]);});
  }
- public static function subscribe(string $biz,string $bot,int $uid,bool $allow):void{
-  self::guard();DB::transaction(function()use($biz,$bot,$uid,$allow){
+ public static function subscribe(string $biz,string $bot,int $uid,bool $allow,?int $update=null):void{
+  self::guard();DB::transaction(function()use($biz,$bot,$uid,$allow,$update){
    $b=ManualPayment::scope($biz);$t=self::bot($biz,$bot);abort_unless(self::role($b,$t,$uid)==='CUSTOMER',403);
-   if($allow)Notifications::member($biz,$bot,$uid);$key=['business_id'=>$biz,'bot_id'=>$bot,'telegram_user_id'=>$uid];$m=DB::table('bp_member')->where($key)->first();if(!$m)return;
+   if($update!==null){$last=DB::table('bp_audit')->where(['business_id'=>$biz,'actor_telegram_id'=>$uid,'action'=>'CONTENT_CONSENT_CHANGED'])->where('details->bot_id',$bot)->orderByDesc('id')->first();if($last){$details=json_decode($last->details,true);if(isset($details['update_id'])&&(int)$details['update_id']>=$update&&CarbonImmutable::parse($last->created_at,'UTC')->gt(now('UTC')->subDays(7)))return;}}
+   if($allow)Notifications::member($biz,$bot,$uid);$key=['business_id'=>$biz,'bot_id'=>$bot,'telegram_user_id'=>$uid];$m=DB::table('bp_member')->where($key)->first();if(!$m){if(!$allow)self::consentAudit($biz,$bot,$uid,$allow,$update);return;}
    abort_unless($m->status!=='BLOCKED',403);$pkey=['business_id'=>$biz,'member_id'=>$m->id,'catalog_id'=>SingleProduct::ID];$p=DB::table('bp_progress')->where($pkey)->first();
-   if(!$allow&&!$p){DB::table('bp_member')->where($key)->update(['consent_at'=>null,'status'=>'PAUSED']);return;}
+   if(!$allow&&!$p){DB::table('bp_member')->where($key)->update(['consent_at'=>null,'status'=>'PAUSED']);self::consentAudit($biz,$bot,$uid,$allow,$update);return;}
    if($allow){abort_unless(Campaigns::segment($biz,$uid,CarbonImmutable::now('UTC'))!=='PAID',409);abort_if($p&&$p->origin==='UNKNOWN'||(!$p&&$m->source_member_id!==null),409,'Progres lama harus diverifikasi.');}
    DB::table('bp_member')->where($key)->update(['consent_at'=>$allow?now('UTC'):null,'status'=>$allow?'ACTIVE':'PAUSED']);
    $last=(int)($p->last_completed??0);$state=$last===365?'COMPLETE':($allow?'READY':'HOLD');
    DB::table('bp_progress')->updateOrInsert($pkey,['last_completed'=>$last,'origin'=>$p->origin??'NEW','state'=>$state,'next_due_at'=>$state==='READY'?self::due(CarbonImmutable::now('UTC'),self::settings($biz,$bot)['hour']):null]);
-   DB::table('bp_audit')->insert(['business_id'=>$biz,'actor_telegram_id'=>$uid,'action'=>'CONTENT_CONSENT_CHANGED','details'=>json_encode(['bot_id'=>$bot,'allowed'=>$allow],JSON_THROW_ON_ERROR)]);
+   self::consentAudit($biz,$bot,$uid,$allow,$update);
   });
  }
+ private static function consentAudit(string $biz,string $bot,int $uid,bool $allow,?int $update):void{DB::table('bp_audit')->insert(['business_id'=>$biz,'actor_telegram_id'=>$uid,'action'=>'CONTENT_CONSENT_CHANGED','details'=>json_encode(['bot_id'=>$bot,'allowed'=>$allow,'update_id'=>$update],JSON_THROW_ON_ERROR)]);}
  public static function stopPaid(string $biz,int $uid):void{
   if(!self::ready())return;
   $ids=DB::table('bp_member')->where(['business_id'=>$biz,'telegram_user_id'=>$uid])->pluck('id');DB::table('bp_progress')->where(['business_id'=>$biz,'catalog_id'=>SingleProduct::ID])->whereIn('member_id',$ids)->where('state','READY')->update(['state'=>'HOLD','next_due_at'=>null]);
@@ -79,9 +81,9 @@ final class CentralContent{
   try{DB::transaction(function()use($bot,$secret,$uid,$update,$raw){
    $t=DB::table('bp_bot')->where('id',$bot)->first(['business_id']);if(!$t)return;$b=ManualPayment::scope($t->business_id);$t=self::bot($b->id,$bot);if(!BotConnectionPolicy::secretMatches($t->webhook_secret_hash,$secret))return;$role=self::role($b,$t,$uid);
    $mode=$role==='OWNER'?'OWNER':'CUSTOMER';$key=['business_id'=>$b->id,'bot_id'=>$bot,'mode'=>$mode];$prev=DB::table('bp_menu_preview')->where($key)->first();if($prev&&(int)$prev->update_id>=$update&&CarbonImmutable::parse($prev->updated_at,'UTC')->gt(now('UTC')->subDays(7))&&$role==='OWNER')return;
-   if($role==='CUSTOMER'&&in_array($raw,['/materi','/stopmateri'],true)){self::subscribe($b->id,$bot,$uid,$raw==='/materi');$text=$raw==='/materi'?'Materi harian uji diaktifkan. /stopmateri untuk berhenti.':'Materi harian dihentikan.';$menu='daily';}
+   if($role==='CUSTOMER'&&in_array($raw,['/materi','/stopmateri'],true)){self::subscribe($b->id,$bot,$uid,$raw==='/materi',$update);$text=$raw==='/materi'?'Materi harian uji diaktifkan. /stopmateri untuk berhenti.':'Materi harian dihentikan.';$menu='daily';}
    elseif($role==='OWNER'&&preg_match('/^\/jadwalmateri ([0-9]{1,2}) (on|off)$/D',$raw,$p)){self::set($b->id,$bot,$uid,(int)$p[1],$p[2]==='on');$text='Jadwal materi uji diperbarui.';$menu='materials';}else return;
-   DB::table('bp_menu_preview')->updateOrInsert($key,['actor_telegram_id'=>$uid,'update_id'=>$update,'menu'=>$menu,'payload'=>json_encode(['text'=>"PREVIEW — PENGIRIMAN OFF\n".$text,'reply_markup'=>BotMenu::keyboard($role,$menu)],JSON_THROW_ON_ERROR),'updated_at'=>now('UTC')]);
+   if(!$prev||(int)$prev->update_id<$update||CarbonImmutable::parse($prev->updated_at,'UTC')->lte(now('UTC')->subDays(7)))DB::table('bp_menu_preview')->updateOrInsert($key,['actor_telegram_id'=>$uid,'update_id'=>$update,'menu'=>$menu,'payload'=>json_encode(['text'=>"PREVIEW — PENGIRIMAN OFF\n".$text,'reply_markup'=>BotMenu::keyboard($role,$menu)],JSON_THROW_ON_ERROR),'updated_at'=>now('UTC')]);
   });}catch(\Symfony\Component\HttpKernel\Exception\HttpExceptionInterface $e){}return true;
  }
 }
