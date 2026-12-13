@@ -1,0 +1,1 @@
+'use strict';const t=new URLSearchParams(location.hash.slice(1)).get('token');if(t&&/^[a-f0-9]{64}$/.test(t)){document.getElementById('invoice-token').value=t;history.replaceState(null,'',location.pathname);}
