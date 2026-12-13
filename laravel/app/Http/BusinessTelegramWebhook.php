@@ -19,7 +19,14 @@ final class BusinessTelegramWebhook{
    OwnerCapture::claim($bot,$secret,$u);
    return response()->json(['ok'=>true]);
   }
-  if(!\App\Support\Business\PricePreview::process($bot,$secret,$u)&&!\App\Support\Business\CentralCs::receive($bot,$secret,$u)) \App\Support\Business\MenuPreview::process($bot,$secret,$u);
+  // Route all menu callbacks exclusively to menu policy. No fallback to CS or price mutations.
+  $cb=$u['callback_query']['data']??null;
+  if(is_string($cb)&&(str_starts_with($cb,'bp:o:')||str_starts_with($cb,'bp:c:'))){
+   \App\Support\Business\MenuPreview::process($bot,$secret,$u);
+  }elseif(!\App\Support\Business\PricePreview::process($bot,$secret,$u)&&!is_array($u['callback_query']??null)){
+   if(\App\Support\Business\BotMenu::input($u,(int)$t->telegram_bot_id)!==null)\App\Support\Business\MenuPreview::process($bot,$secret,$u);
+   else \App\Support\Business\CentralCs::receive($bot,$secret,$u);
+  }
   return response()->json(['ok'=>true]);
  }
 }

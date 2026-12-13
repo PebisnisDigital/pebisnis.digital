@@ -15,7 +15,7 @@ $cb=['update_id'=>2,'callback_query'=>['from'=>['id'=>123,'is_bot'=>false],'mess
 $j=M::input($cb,999);$c($j!==null&&$j['menu']==='price');$c(M::resolve('OWNER',$j)!==null);$c(M::resolve('OPERATOR',$j)===null);$c(M::resolve('CUSTOMER',$j)===null);$c(M::input($cb,998)===null);
 $cb['callback_query']['data']='bp:o:unknown';$c(M::input($cb,999)===null);
 $cb['callback_query']['data']='bp:c:progress';$c(M::resolve('OWNER',M::input($cb,999))===null);$c(M::resolve('CUSTOMER',M::input($cb,999))!==null);
-$c(count(M::keyboard('OWNER','home')['inline_keyboard'])===6);$c(count(M::keyboard('CUSTOMER','home')['inline_keyboard'])===2);$c(count(M::keyboard('OPERATOR','home')['inline_keyboard'])===2);$c(M::keyboard('OWNER','price')['inline_keyboard'][0][0]['callback_data']==='bp:o:home');
+$c(count(M::keyboard('OWNER','home')['inline_keyboard'])===9);$c(count(M::keyboard('CUSTOMER','home')['inline_keyboard'])===3);$c(count(M::keyboard('OPERATOR','home')['inline_keyboard'])===2);$c(M::keyboard('OWNER','price')['inline_keyboard'][0][0]['callback_data']==='bp:o:home');
 foreach(['reportdaily','reportweekly','reportmonthly','license'] as $menu){
  $cb['callback_query']['data']='bp:o:'.$menu;$input=M::input($cb,999);
  $c($input!==null&&M::resolve('OWNER',$input)!==null);$c(M::resolve('OPERATOR',$input)===null);$c(M::resolve('CUSTOMER',$input)===null);

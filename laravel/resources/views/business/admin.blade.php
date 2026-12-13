@@ -39,7 +39,8 @@
 @else<p>Bot profil sudah terdaftar.</p>@endif
 @else<p>Isi token dan username di <a href="/admin/mitra/{{ $selected->id }}/edit">Edit Profil Bisnis</a>.</p>@endif
 @else<p>Koneksi bot terkunci sampai lingkungan terpisah disetujui.</p>@endif
-<h2 class="bp-space">Preview menu Telegram</h2><p>Simulasi tersimpan, bukan antrean pesan. Pengiriman tetap OFF.</p>
+<h2 class="bp-space">Preview menu Telegram</h2><p>Simulasi tersimpan, bukan antrean pesan. Pengiriman tetap OFF. 🔒 berarti modul belum aktif.</p>
+<div class="edit-grid">@foreach(['OWNER','CUSTOMER'] as $mode)<div class="telegram-preview"><strong>{{ $mode==='OWNER'?'MENU OWNER':'MENU END USER' }}</strong>@foreach(\App\Support\Business\MenuPreview::keyboard($mode,'home')['inline_keyboard'] as $buttons)<div class="bp-preview-row">@foreach($buttons as $button)<span class="status-pill">{{ $button['text'] }}</span>@endforeach</div>@endforeach</div>@endforeach</div><p>Susunan menu (bukan tombol operasional). Preview webhook terakhir:</p>
 @forelse($menuPreviews as $preview)
 @php($p=json_decode($preview->payload,true))
 <div class="telegram-preview"><small>{{ '@'.$preview->username }} · {{ $preview->mode }} · {{ $preview->updated_at }} UTC</small><div class="message-text">{{ $p['text']??'' }}</div>

@@ -3,8 +3,10 @@ declare(strict_types=1);
 namespace App\Support\Business;
 // Pure menu and input policy. Preview permission is NOT permission to operate a live business.
 final class BotMenu{
- public const OWNER=['dashboard'=>'Dashboard','members'=>'Member','sales'=>'Penjualan','reportdaily'=>'Laporan Harian','reportweekly'=>'Laporan Mingguan','reportmonthly'=>'Laporan Bulanan','price'=>'Atur Harga','broadcast'=>'Broadcast','materials'=>'Materi','settings'=>'Pengaturan','license'=>'Lisensi Bisnis'];
- public const CUSTOMER=['daily'=>'Materi Harian','progress'=>'Progres Belajar','access'=>'Akses Pembeli','help'=>'Tanya Admin Pusat'];
+ public const OWNER=['dashboard'=>'Dashboard','members'=>'Data Member','sales'=>'Omzet & Profit','acc'=>'ACC Pembayaran','price'=>'Atur Harga','bank'=>'Rekening & QRIS','broadcast'=>'Broadcast','redaksi'=>'Redaksi Pesan','notify'=>'Notifikasi','settings'=>'Pengaturan Bot','license'=>'Lisensi Bisnis','materials'=>'Bank Materi','reportdaily'=>'Laporan Harian','reportweekly'=>'Laporan Mingguan','reportmonthly'=>'Laporan Bulanan','cs'=>'Customer Service','followup'=>'Follow Up'];
+ public const CUSTOMER=['daily'=>'Materi Gratis','buy'=>'Beli Materi Lengkap','transfer'=>'Konfirmasi Transfer','access'=>'Akses Materi Saya','progress'=>'Progres Belajar','help'=>'Hubungi Admin'];
+ public const OPERATOR=['dashboard','members','materials'];
+ public const LOCKED=['sales','acc','bank','broadcast','redaksi','notify','settings','cs','followup','daily','buy','transfer','access','help'];
  public static function input(array $u,int $botId):?array{
   $id=$u['update_id']??null;if(!is_int($id)||$id<0)return null;
   $cb=$u['callback_query']??null;$m=$u['message']??null;
@@ -35,14 +37,14 @@ final class BotMenu{
   if($input['requested_mode']!==null&&$input['requested_mode']!==$mode)return null;
   $menu=$input['menu'];$items=$mode==='OWNER'?self::OWNER:self::CUSTOMER;
   if($menu!=='home'&&!isset($items[$menu]))return null;
-  if($role==='OPERATOR'&&in_array($menu,['price','settings','sales','broadcast','reportdaily','reportweekly','reportmonthly','license'],true))return null;
+  if($role==='OPERATOR'&&$menu!=='home'&&!in_array($menu,self::OPERATOR,true))return null;
   return ['mode'=>$mode,'menu'=>$menu];
  }
  public static function keyboard(string $role,string $menu):array{
   $owner=$role!=='CUSTOMER';$items=$owner?self::OWNER:self::CUSTOMER;$prefix=$owner?'bp:o:':'bp:c:';
   if($menu!=='home')return ['inline_keyboard'=>[[['text'=>'Kembali','callback_data'=>$prefix.'home']]]];
-  if($role==='OPERATOR')foreach(['price','settings','sales','broadcast','reportdaily','reportweekly','reportmonthly','license'] as $k)unset($items[$k]);
-  $buttons=[];foreach($items as $k=>$label)$buttons[]=['text'=>$label,'callback_data'=>$prefix.$k];
+  if($role==='OPERATOR')$items=array_intersect_key($items,array_flip(self::OPERATOR));
+  $buttons=[];foreach($items as $k=>$label)$buttons[]=['text'=>(in_array($k,self::LOCKED,true)?'🔒 ':'').$label,'callback_data'=>$prefix.$k];
   return ['inline_keyboard'=>array_chunk($buttons,2)];
  }
 }
