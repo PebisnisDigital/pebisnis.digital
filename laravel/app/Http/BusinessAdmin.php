@@ -6,7 +6,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 final class BusinessAdmin{
- public const MENUS=['dashboard'=>'Dashboard','saya'=>'Bisnis Saya','mitra'=>'Mitra Bisnis','tambah'=>'Tambah Bisnis','materi'=>'Bank Materi Pusat','lisensi'=>'Paket & Lisensi','bot'=>'Bot Telegram','statistik'=>'Statistik Global','pendapatan'=>'Pendapatan Platform','pembayaran'=>'Pembayaran Uji','cs'=>'Customer Service','scheduler'=>'Scheduler Uji','monitor'=>'Monitoring Sistem','pengaturan'=>'Pengaturan','member'=>'Data Member','transaksi'=>'Transaksi Uji','kalender'=>'Kalender Konten','riwayat'=>'Riwayat Kirim Uji','broadcast'=>'Preview Broadcast','followup'=>'Preview Follow Up'];
+ public const MENUS=['dashboard'=>'Dashboard','saya'=>'Bisnis Saya','mitra'=>'Mitra Bisnis','tambah'=>'Tambah Bisnis','produk'=>'Produk & Katalog','materi'=>'Bank Materi Pusat','lisensi'=>'Paket & Lisensi','bot'=>'Bot Telegram','statistik'=>'Statistik Global','pendapatan'=>'Pendapatan Platform','pembayaran'=>'Pembayaran Uji','cs'=>'Customer Service','scheduler'=>'Scheduler Uji','monitor'=>'Monitoring Sistem','pengaturan'=>'Pengaturan','member'=>'Data Member','transaksi'=>'Transaksi Uji','kalender'=>'Kalender Konten','riwayat'=>'Riwayat Kirim Uji','broadcast'=>'Preview Broadcast','followup'=>'Preview Follow Up'];
  public static function ready():bool{
   if(getenv('BUSINESS_ADMIN_ENABLED')!=='1'||!\App\Support\Business\RuntimeGuard::check('bp_web'))return false;
   try{
@@ -64,14 +64,20 @@ final class BusinessAdmin{
    $data['stats']=['Total bisnis'=>DB::table('bp_business')->count(),'Mitra aktif'=>DB::table('bp_business')->where(['kind'=>'PARTNER','status'=>'ACTIVE'])->count(),'Bot terverifikasi'=>DB::table('bp_bot')->where('status','VERIFIED')->count(),'Total member'=>DB::table('bp_member')->count()];
   }
   if(in_array($tab,['dashboard','saya','mitra'],true)){
+   $filters=$r->validate(['q'=>'nullable|string|max:100','status'=>'nullable|in:DRAFT,ACTIVE,SUSPENDED']);
+   $data['businessFilters']=$filters;
    $q=DB::table('bp_business as b')->select('b.id','b.slug','b.name','b.kind','b.status','b.timezone')->selectSub(DB::table('bp_member as m')->whereColumn('m.business_id','b.id')->selectRaw('COUNT(*)'),'members')->selectSub(DB::table('bp_bot as t')->whereColumn('t.business_id','b.id')->selectRaw('COUNT(*)'),'bots');
    if($tab==='saya')$q->where('b.kind','FIRST_PARTY');if($tab==='mitra')$q->where('b.kind','PARTNER');
-   $data['businesses']=$q->orderByDesc('b.created_at')->paginate(25)->appends(['menu'=>$tab]);
+   if(!empty($filters['q']))$q->where(function($query)use($filters){$query->where('b.name','like','%'.$filters['q'].'%')->orWhere('b.slug','like','%'.$filters['q'].'%');});
+   if(!empty($filters['status']))$q->where('b.status',$filters['status']);
+   $data['businesses']=$q->orderByDesc('b.created_at')->orderBy('b.id')->paginate(25)->appends(['menu'=>$tab]+$filters);
    if($r->has('bisnis')){
     $id=$r->query('bisnis');abort_unless(is_string($id)&&Str::isUuid($id),404);
     $selected=DB::table('bp_business')->where('id',$id);
     if($tab==='saya')$selected->where('kind','FIRST_PARTY');if($tab==='mitra')$selected->where('kind','PARTNER');
     $data['selected']=$selected->first();abort_unless($data['selected'],404);
+    $data['businessLicenses']=DB::table('bp_license as l')->join('bp_catalog as c','c.id','=','l.catalog_id')->where('l.business_id',$id)->get(['c.id','c.title','l.status','l.expires_at']);
+    $data['availableCatalogs']=DB::table('bp_catalog')->whereNotIn('id',$data['businessLicenses']->pluck('id'))->orderBy('title')->get(['id','title']);
     $data['owners']=DB::table('bp_owner')->where('business_id',$id)->get(['telegram_user_id','role','verified_at','revoked_at']);
     $data['menuPreviews']=DB::table('bp_menu_preview as p')->join('bp_bot as t',function($j){$j->on('t.id','=','p.bot_id')->on('t.business_id','=','p.business_id');})->where('p.business_id',$id)->orderByDesc('p.updated_at')->limit(20)->get(['t.username','p.mode','p.menu','p.payload','p.updated_at']);
     $data['businessBots']=DB::table('bp_bot')->where('business_id',$id)->get(['id','username','telegram_bot_id','status','connection_state','checked_at','pending_updates','last_owner_update_at']);
@@ -82,6 +88,7 @@ final class BusinessAdmin{
    }
   }
   if(in_array($tab,['materi','tambah','lisensi'],true))$data['catalogs']=DB::table('bp_catalog as c')->select('c.id','c.title','c.status','c.expected_episodes')->selectSub(DB::table('bp_episode as e')->whereColumn('e.catalog_id','c.id')->selectRaw('COUNT(DISTINCT episode)'),'imported')->selectSub(DB::table('bp_episode_current as p')->whereColumn('p.catalog_id','c.id')->selectRaw('COUNT(*)'),'published')->orderBy('c.title')->get();
+  if($tab==='produk')$data+=\App\Http\CentralProducts::data();
   if($tab==='materi'){
    $id=$r->query('katalog');if($id!==null){abort_unless(is_string($id)&&Str::isUuid($id)&&$data['catalogs']->contains('id',$id),404);
     $data['episodes']=DB::table('bp_episode as e')->where('e.catalog_id',$id)->whereNotExists(function($q){$q->selectRaw('1')->from('bp_episode as n')->whereColumn('n.catalog_id','e.catalog_id')->whereColumn('n.episode','e.episode')->whereColumn('n.revision','>','e.revision');})->orderBy('e.episode')->get(['e.episode','e.title','e.pillar','e.revision','e.published_at']);
