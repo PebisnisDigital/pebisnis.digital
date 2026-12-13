@@ -69,14 +69,19 @@ final class MenuPreview{
     return $prefix.$text."\n".(config('business.price_preview')===true?'Uji: /harga IDR 150000 75000 7 atau /harga IDR 150000 75000 2026-12-20 08:00 2026-12-21 23:59. Jadwal mengikuti zona bisnis. /harga IDR 150000 tanpa promo.':'🔒 Pengubahan harga belum diaktifkan.');
    }
    if($menu==='bank'){
-    $p=DB::table('bp_partner_profile')->where('business_id',$business->id)->first(['bank_name','bank_account_encrypted','qris_key_encrypted']);
-    return $prefix.'🔒 Pembayaran belum aktif. Rekening: '.(!empty($p->bank_account_encrypted)?'konfigurasi tersimpan':'belum diisi').'. BuatQRIS: '.(!empty($p->qris_key_encrypted)?'konfigurasi tersimpan, belum diverifikasi':'belum diisi').'. Nomor rekening dan kredensial tidak ditampilkan.';
+    if(!ManualPayment::ready())return $prefix.'🔒 Modul rekening belum siap.';
+    $p=ManualPayment::bank($business->id);
+    return $prefix.'Rekening draft: '.($p['name']??'Belum diisi').' · '.($p['masked']??'—')."\n/ rekening dengan format /rekening BANK|NAMA|NOMOR (data sintetis). /invoice untuk checkout uji. QRIS dan pembayaran LIVE terkunci.";
    }
-   return $prefix.match($menu){'acc'=>'🔒 ACC pembayaran belum aktif. Tidak ada transaksi nyata.','broadcast'=>'🔒 Broadcast belum aktif. Tidak ada pesan dikirim.','redaksi'=>'🔒 Pengaturan redaksi belum tersedia.','notify'=>'🔒 Pengaturan notifikasi belum tersedia.','settings'=>'Personalisasi lokal (Telegram belum diubah). Gunakan /branding nama, /branding deskripsi, /branding singkat, /branding bisnis, /branding sambutan diikuti teks. Kirim foto dengan caption /branding foto. Konfirmasi draft diperlukan.','cs'=>'🔒 Balasan Customer Service belum aktif.','followup'=>'🔒 Follow Up otomatis belum aktif.',default=>'🔒 Menu belum tersedia.'};
+   if($menu==='acc'&&ManualPayment::ready()){
+    $rows=ManualPayment::rows($business->id)->where('status','PENDING')->take(10);$lines=$rows->map(fn($r)=>$r->id.' · Rp'.number_format($r->amount,0,',','.'))->all();
+    return $prefix."ACC SANDBOX — pending dari 50 invoice terakhir:\n".($lines?implode("\n",$lines):'Tidak ada pada daftar ini.')."\nGunakan /review ID-INVOICE untuk link pribadi melihat bukti dan ACC/tolak. Tidak ada verifikasi bank nyata.";
+   }
+      return $prefix.match($menu){'acc'=>'🔒 ACC pembayaran belum aktif. Tidak ada transaksi nyata.','broadcast'=>'🔒 Broadcast belum aktif. Tidak ada pesan dikirim.','redaksi'=>'🔒 Pengaturan redaksi belum tersedia.','notify'=>'🔒 Pengaturan notifikasi belum tersedia.','settings'=>'Personalisasi lokal (Telegram belum diubah). Gunakan /branding nama, /branding deskripsi, /branding singkat, /branding bisnis, /branding sambutan diikuti teks. Kirim foto dengan caption /branding foto. Konfirmasi draft diperlukan.','cs'=>'🔒 Balasan Customer Service belum aktif.','followup'=>'🔒 Follow Up otomatis belum aktif.',default=>'🔒 Menu belum tersedia.'};
   }
   if($menu==='home')return $prefix.($branding['welcome']??'Selamat datang! Materi Pebisnis Digital 365 episode.').' Pilih menu belajar. 🔒 berarti belum aktif.';
   if($menu==='help')return $prefix.'🔒 Hubungi Admin — balasan chat belum aktif.';
-  if($menu==='buy')return $prefix.'🔒 Pembelian materi lengkap 365 episode belum aktif. Tidak ada pembayaran yang diminta.';
+  if($menu==='buy')return $prefix.'🔒 Penjualan belum aktif. Checkout eksternal tersedia melalui undangan sandbox admin; jangan transfer uang.';
   if($menu==='transfer')return $prefix.'🔒 Konfirmasi transfer belum aktif. Jangan mengirim bukti transfer atau uang.';
   if($menu==='daily')return $prefix.'🔒 Materi Harian — satu episode per hari, terhapus setelah 24 jam. Pengiriman belum aktif.';
   $member=DB::table('bp_member')->where(['business_id'=>$business->id,'bot_id'=>$bot->id,'telegram_user_id'=>$actor])->first(['id','paid_status','status']);
