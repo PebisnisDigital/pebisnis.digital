@@ -26,7 +26,7 @@ try{
  foreach(['bp_content_schedule'] as $t)$db->exec("GRANT SELECT, INSERT, UPDATE ON pebisnis_business_dev.$t TO 'bp_web'@'%'");
  if($created){$db->exec("DROP USER 'bp_migrator'@'%'");$created=false;}
  $p=new PDO('mysql:host='.$host.';port=3306;dbname=pebisnis_business_dev;charset=utf8mb4','bp_web',$web,[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION]);
- $p->query('SELECT business_id FROM bp_content_url LIMIT 1');ck(true,'web access with scoped grants');
+ $p->query('SELECT catalog_id FROM bp_content_url LIMIT 1');ck(true,'web access with scoped grants');
 }catch(Throwable $e){$failed=true;echo 'FAIL '.($e instanceof RuntimeException?$e->getMessage():get_class($e))."\n";}
 finally{if($created&&$db){try{$db->exec("DROP USER 'bp_migrator'@'%'");}catch(Throwable){$failed=true;}}}
 if($failed)exit(1);echo "BP_CONTENT_SCHEMA_PASS: additive schema, migrator removed, LIVE OFF\n";
