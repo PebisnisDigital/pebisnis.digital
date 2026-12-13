@@ -11,7 +11,7 @@ use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 function ck(bool $ok,string $label):void{if(!$ok)throw new RuntimeException($label);echo "PASS $label\n";}
 function deny(callable $f,int $status,string $label):void{try{$f();}catch(HttpExceptionInterface $e){ck($e->getStatusCode()===$status,$label);return;}throw new RuntimeException($label);}
 function qid():string{return (string)Str::uuid();}
-function event(object $r,string $state='success'):array{return ['event'=>'payment.'.$state,'status'=>$state,'transaction_id'=>$r->provider_id,'amount'=>(int)$r->amount,'total_amount'=>(int)$r->total_amount,'credit_amount'=>(int)$r->credit_amount,'admin_fee'=>(int)$r->admin_fee,'fee_by'=>'user','is_test'=>true,'paid_at'=>$r->paid_at];}
+function qrisEvent(object $r,string $state='success'):array{return ['event'=>'payment.'.$state,'status'=>$state,'transaction_id'=>$r->provider_id,'amount'=>(int)$r->amount,'total_amount'=>(int)$r->total_amount,'credit_amount'=>(int)$r->credit_amount,'admin_fee'=>(int)$r->admin_fee,'fee_by'=>'user','is_test'=>true,'paid_at'=>$r->paid_at];}
 function signed(string $biz,array $v,string $secret):string{$raw=json_encode($v,JSON_THROW_ON_ERROR);return Q::webhook($biz,$raw,Q::signature($raw,$secret));}
 function hook(string $bot,string $secret,int $i,int $uid,string $text):int{$u=['update_id'=>$i,'message'=>['message_id'=>$i,'from'=>['id'=>$uid,'is_bot'=>false],'chat'=>['id'=>$uid,'type'=>'private'],'text'=>$text]];$r=\Illuminate\Http\Request::create('/business/telegram/'.$bot,'POST',[],[],[],['HTTP_X_TELEGRAM_BOT_API_SECRET_TOKEN'=>$secret,'CONTENT_TYPE'=>'application/json'],json_encode($u));return (new BusinessTelegramWebhook())($r,$bot)->getStatusCode();}
 $level=0;$failed=false;
@@ -40,7 +40,7 @@ try{
  $qr=Q::qr($r);$dim=getimagesizefromstring($qr);ck($dim[2]===IMAGETYPE_PNG&&$dim[0]===$dim[1],'non-payment QR PNG generated');
  $j=Q::issue($b,qid());ck((int)Q::row($b,$j['id'])->amount===200000,'second tenant separate price');
  $d=PriceSchedule::draft($a,null,null,['currency'=>'IDR','normal'=>180000]);PriceSchedule::confirm($a,null,null,'IDR',$d['nonce']);ck((int)Q::row($a,$i['id'])->amount===150000,'existing invoice immutable');
- $m=DB::table('bp_qris_mock_provider')->where('provider_id',$r->provider_id)->first();$v=event($m);$raw=json_encode($v,JSON_THROW_ON_ERROR);
+ $m=DB::table('bp_qris_mock_provider')->where('provider_id',$r->provider_id)->first();$v=qrisEvent($m);$raw=json_encode($v,JSON_THROW_ON_ERROR);
  deny(fn()=>Q::webhook($a,$raw,'sha256='.str_repeat('0',64)),401,'invalid signature denied');
  deny(fn()=>signed($b,$v,$secA),401,'wrong tenant signature denied');
  deny(fn()=>signed($b,$v,$secB),404,'signed wrong tenant transaction denied');
@@ -52,7 +52,7 @@ try{
  ck(Q::row($a,$i['id'])->status==='PENDING','invalid callbacks do not settle');
  ck(Q::simulate($a,$i['id'],'success')==='PAID','simulation independently reconciles success');
  $r=Q::row($a,$i['id']);ck($r->access_state==='AWAITING_STAGE15'&&(int)$r->credit_amount+(int)$r->admin_fee===(int)$r->amount,'paid stages access and stores fee/net');
- $m=DB::table('bp_qris_mock_provider')->where('provider_id',$r->provider_id)->first();$v=event($m);$raw=json_encode($v,JSON_THROW_ON_ERROR);
+ $m=DB::table('bp_qris_mock_provider')->where('provider_id',$r->provider_id)->first();$v=qrisEvent($m);$raw=json_encode($v,JSON_THROW_ON_ERROR);
  $request=\Illuminate\Http\Request::create('/business/qris/mock/'.$a,'POST',[],[],[],['CONTENT_TYPE'=>'application/json','HTTP_X_BUATQRIS_SIGNATURE'=>Q::signature($raw,$secA)],$raw);
  $response=(new BuatQrisPublic())->webhook($request,$a);ck($response->getStatusCode()===200&&json_decode($response->getContent(),true)['status']==='DUPLICATE','HTTP webhook replay idempotent');
  deny(fn()=>signed($a,array_replace($v,['credit_amount'=>1]),$secA),409,'wrong net rejected');
