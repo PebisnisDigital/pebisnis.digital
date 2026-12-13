@@ -23,17 +23,21 @@ final class BotConnection{
  private static function endpoint(string $id):string{
   $u=BotConnectionPolicy::callback((string)config('business.origin'),$id);abort_unless($u,503);return $u;
  }
- public static function register(string $business,string $token):void{
-  self::guard();$id=BotConnectionPolicy::tokenId($token);abort_unless($id&&self::approved($id),422,'Bot ID tidak ada dalam daftar bot baru yang diizinkan.');
-  abort_unless(DB::table('bp_business')->where(['id'=>$business,'status'=>'DRAFT'])->exists(),409);
-  abort_if(DB::table('bp_bot')->where('telegram_bot_id',$id)->exists(),409,'Bot sudah terdaftar.');
-  try{$me=BotConnectionApi::call($token,'getMe');$info=BotConnectionApi::call($token,'getWebhookInfo');}catch(\Throwable){abort(422,'Verifikasi Telegram gagal.');}
-  abort_unless(is_array($me)&&BotConnectionPolicy::identity($me,$id)&&is_array($info)&&BotConnectionPolicy::clean($info),409,'Identitas atau webhook bot tidak memenuhi syarat bot baru.');
-  DB::transaction(function()use($business,$token,$id,$me){
+ public static function registerStored(string $business):void{
+  self::guard();abort_unless(PartnerProfile::ready(),503);
+  DB::transaction(function()use($business){
    $b=DB::table('bp_business')->where('id',$business)->lockForUpdate()->first();abort_unless($b&&$b->status==='DRAFT',409);
+   $p=DB::table('bp_partner_profile')->where('business_id',$business)->lockForUpdate()->first();
+   abort_unless($p&&$p->bot_token_encrypted&&$p->bot_username&&$p->bot_telegram_id,422,'Lengkapi token dan username di profil bisnis.');
+   try{$token=PartnerProfile::secret($business,'bot_token',$p->bot_token_encrypted);}catch(\Throwable){abort(409,'Token profil tidak dapat dibuka.');}
+   $id=BotConnectionPolicy::tokenId($token);
+   abort_unless($id&&$id===(string)$p->bot_telegram_id&&self::approved($id)&&strtolower($p->bot_username)!=='pebisnis_digital_bot',422,'Bot baru belum diizinkan atau identitas tidak cocok.');
+   abort_if(DB::table('bp_bot')->where('telegram_bot_id',$id)->orWhere('username',$p->bot_username)->exists(),409,'Bot sudah terdaftar.');
+   try{$me=BotConnectionApi::call($token,'getMe');$info=BotConnectionApi::call($token,'getWebhookInfo');}catch(\Throwable){abort(422,'Verifikasi Telegram gagal.');}
+   abort_unless(is_array($me)&&BotConnectionPolicy::identity($me,$id)&&strcasecmp($me['username'],$p->bot_username)===0&&is_array($info)&&BotConnectionPolicy::clean($info),409,'Identitas berbeda, webhook sudah dipakai, atau ada antrean pesan. Bot tidak diubah.');
    abort_if(DB::table('bp_bot')->where('telegram_bot_id',$id)->orWhere('username',$me['username'])->exists(),409);
    DB::table('bp_bot')->insert(['id'=>(string)Str::uuid(),'business_id'=>$business,'telegram_bot_id'=>$id,'username'=>$me['username'],'token_encrypted'=>Crypt::encryptString($token),'status'=>'DRAFT','connection_state'=>'IDENTIFIED','checked_at'=>now('UTC')]);
-   self::audit($business,'BOT_IDENTITY_VERIFIED');
+   self::audit($business,'BOT_STORED_IDENTITY_VERIFIED');
   });
  }
  public static function connect(string $business,string $bot):void{
@@ -49,7 +53,7 @@ final class BotConnection{
   [$row,$secret]=$t;$url=self::endpoint($bot);$state='REVIEW';$verified=false;
   try{
    $token=self::token($row);$me=BotConnectionApi::call($token,'getMe');$info=BotConnectionApi::call($token,'getWebhookInfo');
-   if(is_array($me)&&BotConnectionPolicy::identity($me,(string)$row->telegram_bot_id)&&is_array($info)&&BotConnectionPolicy::clean($info)){
+   if(is_array($me)&&BotConnectionPolicy::identity($me,(string)$row->telegram_bot_id)&&strcasecmp($me['username'],$row->username)===0&&is_array($info)&&BotConnectionPolicy::clean($info)){
     $ok=BotConnectionApi::call($token,'setWebhook',['url'=>$url,'secret_token'=>$secret,'allowed_updates'=>['message','callback_query'],'drop_pending_updates'=>false,'max_connections'=>1]);
     if($ok===true){$after=BotConnectionApi::call($token,'getWebhookInfo');$verified=is_array($after)&&BotConnectionPolicy::health($after,$url)==='CONNECTED';}
    }
@@ -66,15 +70,15 @@ final class BotConnection{
  public static function inspect(string $business,string $bot):void{
   self::guard();$t=self::target($business,$bot);$state='REVIEW';$pending=null;
   try{
-   $info=BotConnectionApi::call(self::token($t),'getWebhookInfo');
-   if(is_array($info)){$state=BotConnectionPolicy::health($info,self::endpoint($bot));$pending=is_int($info['pending_update_count']??null)&&$info['pending_update_count']>=0?$info['pending_update_count']:null;}
+   $token=self::token($t);$me=BotConnectionApi::call($token,'getMe');$info=BotConnectionApi::call($token,'getWebhookInfo');
+   if(is_array($me)&&BotConnectionPolicy::identity($me,(string)$t->telegram_bot_id)&&strcasecmp($me['username'],$t->username)===0&&is_array($info)){$state=BotConnectionPolicy::clean($info)?'CLEAN':BotConnectionPolicy::health($info,self::endpoint($bot));$pending=is_int($info['pending_update_count']??null)&&$info['pending_update_count']>=0?$info['pending_update_count']:null;}
   }catch(\Throwable){}
   // A matching URL alone cannot prove Telegram has the intended secret. Never promote.
   DB::transaction(function()use($business,$bot,$state,$pending,$t){
    DB::table('bp_business')->where('id',$business)->lockForUpdate()->first();
    $cur=DB::table('bp_bot')->where(['id'=>$bot,'business_id'=>$business])->lockForUpdate()->first();
    abort_unless($cur&&$cur->connection_state===$t->connection_state&&$cur->connection_state!=='CONNECTING',409);
-   $next=$cur->status==='VERIFIED'&&$cur->connection_state==='CONNECTED'&&$state==='CONNECTED'?'CONNECTED':($cur->connection_state==='IDENTIFIED'?'IDENTIFIED':'REVIEW');
+   $next=$cur->status==='VERIFIED'&&$cur->connection_state==='CONNECTED'&&$state==='CONNECTED'?'CONNECTED':($cur->connection_state==='IDENTIFIED'&&$state==='CLEAN'?'IDENTIFIED':'REVIEW');
    DB::table('bp_bot')->where('id',$bot)->update(['connection_state'=>$next,'checked_at'=>now('UTC'),'pending_updates'=>$pending]);
    self::audit($business,'BOT_CONNECTION_INSPECTED');
   });

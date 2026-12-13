@@ -82,6 +82,8 @@ final class BusinessAdmin{
     $data['businessLicenses']=DB::table('bp_license as l')->join('bp_catalog as c','c.id','=','l.catalog_id')->where('l.business_id',$id)->where('l.catalog_id',SingleProduct::ID)->get(['c.id','c.title','l.status','l.expires_at']);
     $data['owners']=DB::table('bp_owner')->where('business_id',$id)->get(['telegram_user_id','role','verified_at','revoked_at']);
     $data['menuPreviews']=DB::table('bp_menu_preview as p')->join('bp_bot as t',function($j){$j->on('t.id','=','p.bot_id')->on('t.business_id','=','p.business_id');})->where('p.business_id',$id)->orderByDesc('p.updated_at')->limit(20)->get(['t.username','p.mode','p.menu','p.payload','p.updated_at']);
+    $profile=DB::table('bp_partner_profile')->where('business_id',$id)->first(['bot_username','bot_telegram_id','bot_token_encrypted']);
+    $data['stagedBot']=['username'=>$profile->bot_username??null,'id'=>$profile->bot_telegram_id??null,'hasToken'=>!empty($profile->bot_token_encrypted),'allowed'=>!empty($profile->bot_telegram_id)&&\App\Support\Business\BotConnection::approved((string)$profile->bot_telegram_id)];
     $data['businessBots']=DB::table('bp_bot')->where('business_id',$id)->get(['id','username','telegram_bot_id','status','connection_state','checked_at','pending_updates','last_owner_update_at']);
     $data['eligibleBots']=$data['businessBots']->filter(fn($t)=>$t->status==='VERIFIED'&&$t->connection_state==='CONNECTED'&&\App\Support\Business\BotConnection::approved((string)$t->telegram_bot_id));
     $data['invites']=DB::table('bp_owner_invite')->where('business_id',$id)->orderByDesc('created_at')->limit(10)->get(['telegram_user_id','expires_at','used_at','revoked_at']);
@@ -178,8 +180,7 @@ final class BusinessAdmin{
 
  public function registerBot(Request $r){
   self::owner($r);$d=$r->validate(['business_id'=>'required|uuid','fresh'=>'accepted']);
-  $token=$r->input('bot_token');abort_unless(is_string($token)&&strlen($token)<=130,422);
-  \App\Support\Business\BotConnection::register($d['business_id'],$token);
+  \App\Support\Business\BotConnection::registerStored($d['business_id']);
   return redirect('/admin?menu=dashboard&bisnis='.$d['business_id'])->with('notice','Identitas bot terverifikasi; webhook belum terhubung.');
  }
  public function connectBot(Request $r){

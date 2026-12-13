@@ -30,7 +30,14 @@
 @endif</div>
 @empty<p>Belum ada bot terdaftar.</p>@endforelse
 @if($connectionEnabled&&$selected->status==='DRAFT')
-<form method="post" action="/admin/bot/register" autocomplete="off">@csrf<input type="hidden" name="business_id" value="{{ $selected->id }}"><label>Token bot baru<input type="password" name="bot_token" maxlength="130" autocomplete="new-password" required></label><label class="checkline"><input type="checkbox" name="fresh" value="1" required>Bot baru khusus Business Platform, bukan Original atau V2</label><button>Verifikasi Identitas Bot</button></form>
+@if($stagedBot['hasToken']??false)
+<p>Token profil tersimpan · {{ '@'.$stagedBot['username'] }} · ID {{ $stagedBot['id'] }}</p>
+@if(!($stagedBot['allowed']??false))
+<p>Bot belum masuk daftar izin bot baru. Hubungi Superadmin teknis untuk mengizinkan ID ini; Original tetap dilindungi.</p>
+@elseif(!$businessBots->contains(fn($t)=>(string)$t->telegram_bot_id===(string)$stagedBot['id']))
+<form method="post" action="/admin/bot/register">@csrf<input type="hidden" name="business_id" value="{{ $selected->id }}"><label class="checkline"><input type="checkbox" name="fresh" value="1" required>Bot baru khusus V3, bukan Original atau V2</label><button>Verifikasi Token Tersimpan</button></form>
+@else<p>Bot profil sudah terdaftar.</p>@endif
+@else<p>Isi token dan username di <a href="/admin/mitra/{{ $selected->id }}/edit">Edit Profil Bisnis</a>.</p>@endif
 @else<p>Koneksi bot terkunci sampai lingkungan terpisah disetujui.</p>@endif
 <h2 class="bp-space">Preview menu Telegram</h2><p>Simulasi tersimpan, bukan antrean pesan. Pengiriman tetap OFF.</p>
 @forelse($menuPreviews as $preview)

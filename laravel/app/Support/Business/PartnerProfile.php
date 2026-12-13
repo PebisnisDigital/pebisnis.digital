@@ -61,6 +61,7 @@ final class PartnerProfile{
    $botName=array_key_exists('bot_username',$data)?$data['bot_username']:($p->bot_username??null);
    if($botName!==null&&(!str_ends_with($botName,'bot')||$botName==='pebisnis_digital_bot'))self::fail('bot_username','Gunakan username bot baru khusus mitra.');
    $token=$d['bot_token']??null;$botId=$p->bot_telegram_id??null;
+   if($p&&$botId!==null&&DB::table('bp_bot')->where(['business_id'=>$id,'telegram_bot_id'=>$botId])->exists()&&($token!==null||$botName!==$p->bot_username))self::fail('bot_token','Bot terdaftar. Perubahan identitas atau rotasi token memerlukan prosedur khusus.');
    if($token!==null){
     $botId=BotConnectionPolicy::tokenId($token);
     $protected=array_map('trim',explode(',',(string)config('business.protected_bot_ids')));
