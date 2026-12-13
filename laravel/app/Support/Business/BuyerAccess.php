@@ -39,7 +39,7 @@ final class BuyerAccess{
     $id=(string)Str::uuid();DB::table('bp_buyer_access')->insert($who+['id'=>$id,'bot_id'=>$bind->bot_id,'source_kind'=>$kind,'source_invoice'=>$invoice,'status'=>'GRANTED','granted_at'=>now('UTC')]);
     self::audit($biz,'BUYER_ACCESS_GRANTED',(int)$bind->telegram_user_id,['access_id'=>$id,'invoice_id'=>$invoice,'kind'=>$kind]);
    }else{$id=$g->id;self::audit($biz,'BUYER_DUPLICATE_ACCESS_BLOCKED',(int)$bind->telegram_user_id,['access_id'=>$id,'invoice_id'=>$invoice,'kind'=>$kind]);}
-   DB::table('bp_invoice_buyer')->where($key)->update(['access_id'=>$id]);CentralContent::stopPaid($biz,(int)$bind->telegram_user_id);return $id;
+   DB::table('bp_invoice_buyer')->where($key)->update(['access_id'=>$id]);DB::table('bp_member')->where(['business_id'=>$biz,'telegram_user_id'=>$bind->telegram_user_id])->update(['paid_status'=>'PAID']);CentralContent::stopPaid($biz,(int)$bind->telegram_user_id);return $id;
   });
  }
  private static function valid(object $g):bool{

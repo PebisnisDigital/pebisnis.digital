@@ -27,7 +27,7 @@ final class MenuPreview{
  }
  public static function keyboard(string $role,string $menu):array{
   $keyboard=BotMenu::keyboard($role,$menu);
-  if($menu==='home')foreach($keyboard['inline_keyboard'] as &$row)foreach($row as &$button){$k=substr($button['callback_data'],5);if((in_array($k,['broadcast','followup'],true)&&!Campaigns::ready())||($k==='notify'&&!Notifications::ready())||($k==='redaksi'&&!MessageTemplates::ready())||($k==='settings'&&!Branding::ready())||($k==='price'&&config('business.price_preview')!==true)||($k==='license'&&!LicenseSandbox::enabled())||(in_array($k,['reportdaily','reportweekly','reportmonthly'],true)&&!BusinessAnalytics::ready()))$button['text']='🔒 '.$button['text'];}unset($row,$button);
+  if($menu==='home')foreach($keyboard['inline_keyboard'] as &$row)foreach($row as &$button){$k=substr($button['callback_data'],5);if((in_array($k,['acc','bank'],true)&&!ManualPayment::ready())||($k==='daily'&&!CentralContent::ready())||($k==='access'&&!BuyerAccess::ready())||(in_array($k,['broadcast','followup'],true)&&!Campaigns::ready())||($k==='notify'&&!Notifications::ready())||($k==='redaksi'&&!MessageTemplates::ready())||($k==='settings'&&!Branding::ready())||($k==='price'&&config('business.price_preview')!==true)||($k==='license'&&!LicenseSandbox::enabled())||(in_array($k,['reportdaily','reportweekly','reportmonthly'],true)&&!BusinessAnalytics::ready()))$button['text']='🔒 '.$button['text'];}unset($row,$button);
   return $keyboard;
  }
  private static function text(object $business,object $bot,int $actor,string $role,string $menu):string{

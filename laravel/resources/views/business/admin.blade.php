@@ -73,7 +73,10 @@
 @elseif($tab==='monitor')
 <section class="panel"><h2>Aktivitas sistem</h2><p>Worker Telegram dan pembayaran: OFF.</p><div class="table-scroll"><table><thead><tr><th>Bisnis</th><th>Aktivitas</th><th>Waktu (UTC)</th></tr></thead><tbody>@forelse($audits as $a)<tr><td>{{ $a->name }}</td><td>{{ $a->action }}</td><td>{{ $a->created_at }}</td></tr>@empty<tr><td colspan="3">Belum ada aktivitas.</td></tr>@endforelse</tbody></table></div></section>
 @elseif(in_array($tab,\App\Http\MergerOperations::MENUS,true))
-@if(in_array($tab,['member','transaksi'],true))<p><a class="bp-primary" href="/admin/analytics">Data member dan transaksi Tahap 13–15</a></p>@endif @include('business.merger-operations')
+@if(in_array($tab,['member','transaksi'],true))<p><a class="bp-primary" href="/admin/analytics{{ $opBusiness?'?business='.$opBusiness:'' }}">Data member dan transaksi Manual &amp; QRIS</a></p>@endif
+@if(in_array($tab,['kalender','riwayat'],true))<p><a class="bp-primary" href="/admin/bank-materi">Kalender &amp; Log Distribusi Pusat</a></p>@endif
+@if(in_array($tab,['broadcast','followup','riwayat'],true))<section class="panel"><h2>Operasional per bisnis</h2><p>Pilih bisnis untuk membuka antrean dan pengaturan yang terintegrasi.</p>@forelse($opBusinesses as $biz)<p>{{ $biz->name }} · <a href="/admin/mitra/{{ $biz->id }}/broadcast">Broadcast &amp; Follow Up</a> · <a href="/admin/mitra/{{ $biz->id }}/notifikasi">Notifikasi &amp; Delivery Log</a></p>@empty<p>Belum ada bisnis.</p>@endforelse</section>@endif
+@include('business.merger-operations')
 @elseif($tab==='pengaturan')
 <section class="panel"><h2>Konfigurasi platform</h2><dl class="settings-grid"><div><dt>Mode</dt><dd>Business development</dd></div><div><dt>Pengiriman</dt><dd>Terkunci</dd></div><div><dt>Pembayaran</dt><dd>Terkunci</dd></div><div><dt>Database</dt><dd>Business Platform</dd></div></dl></section>
 @else
