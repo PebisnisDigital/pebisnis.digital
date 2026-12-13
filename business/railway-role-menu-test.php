@@ -23,7 +23,7 @@ $level=0;$failed=false;
 try{
  ck(RuntimeGuard::check('bp_web'),'isolated DB LIVE OFF');
  $before=DB::table('bp_menu_preview')->count();$level=DB::transactionLevel();DB::beginTransaction();
- Http::preventStrayRequests();Http::fake(function(){throw new RuntimeException('no outbound API allowed');});
+ $outbound=0;Http::preventStrayRequests();Http::fake(function()use(&$outbound){$outbound++;throw new RuntimeException('no outbound API allowed');});
  $s=bin2hex(random_bytes(6));$ta=uid();$tb=uid();$tgA=random_int(200000000000,400000000000);$tgB=random_int(500000000000,900000000000);$sa=bin2hex(random_bytes(32));$sb=bin2hex(random_bytes(32));
  $a=PartnerProfile::save(null,['name'=>'Synthetic Alpha','slug'=>'fixture-'.$s.'-a','kind'=>'PARTNER','contact_name'=>'Owner A','initial_price'=>123456,'bank_name'=>'Bank A','bank_holder'=>'Owner A','bank_account'=>'123456789012','qris_api_key'=>'fixture-qr-secret-a','days'=>365]);
  $b=PartnerProfile::save(null,['name'=>'Synthetic Beta','slug'=>'fixture-'.$s.'-b','kind'=>'PARTNER','contact_name'=>'Owner B','initial_price'=>654321,'days'=>365]);
@@ -84,7 +84,7 @@ try{
  ck(DB::table('bp_cs_message')->whereIn('business_id',[$a,$b])->count()===0,'navigation never creates CS messages');
  ck(DB::table('bp_sandbox_order')->whereIn('business_id',[$a,$b])->count()===0&&DB::table('bp_offer')->whereIn('business_id',[$a,$b])->count()===0,'navigation never creates orders or offers');
  ck(DB::table('bp_member')->whereIn('business_id',[$a,$b])->count()===2,'navigation does not register members');
- Http::assertNothingSent();ck(true,'zero outbound Telegram requests');
+ ck($outbound===0&&Http::recorded()->isEmpty(),'zero outbound Telegram requests');
  DB::rollBack();ck(DB::table('bp_menu_preview')->count()===$before&&!DB::table('bp_business')->whereIn('id',[$a,$b])->exists(),'rollback restores data');
 }catch(Throwable $e){$failed=true;echo 'FAIL '.($e instanceof RuntimeException?$e->getMessage():get_class($e)).' at '.basename($e->getFile()).':'.$e->getLine()."\n";}
 finally{while(DB::transactionLevel()>$level)DB::rollBack();}
