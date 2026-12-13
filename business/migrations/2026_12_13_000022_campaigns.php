@@ -1,0 +1,14 @@
+<?php
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Support\Facades\DB;
+return new class extends Migration{
+ public function up():void{
+  \App\Support\Business\RuntimeGuard::install();
+  DB::statement("CREATE TABLE bp_marketing_consent (business_id CHAR(36) NOT NULL,bot_id CHAR(36) NOT NULL,telegram_user_id BIGINT UNSIGNED NOT NULL,allowed TINYINT(1) NOT NULL,last_update BIGINT UNSIGNED NOT NULL,updated_at DATETIME(6) NOT NULL,PRIMARY KEY(business_id,bot_id,telegram_user_id),FOREIGN KEY(business_id,bot_id) REFERENCES bp_bot(business_id,id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+  DB::statement("CREATE TABLE bp_campaign (business_id CHAR(36) NOT NULL,id CHAR(36) NOT NULL,bot_id CHAR(36) NOT NULL,actor VARCHAR(40) NOT NULL,segment ENUM('FREE','PENDING','PAID') NOT NULL,body TEXT NOT NULL,media_ref VARCHAR(2048) NULL,due_at DATETIME(6) NOT NULL,state ENUM('DRAFT','CONFIRMED','CANCELLED') NOT NULL,nonce_hash CHAR(64) NOT NULL UNIQUE,expires_at DATETIME(6) NOT NULL,created_at DATETIME(6) NOT NULL,PRIMARY KEY(business_id,id),FOREIGN KEY(business_id,bot_id) REFERENCES bp_bot(business_id,id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+  DB::statement("CREATE TABLE bp_followup_setting (business_id CHAR(36) PRIMARY KEY,enabled TINYINT(1) NOT NULL,updated_at DATETIME(6) NOT NULL,FOREIGN KEY(business_id) REFERENCES bp_business(id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+  DB::statement("CREATE TABLE bp_campaign_job (business_id CHAR(36) NOT NULL,id CHAR(36) NOT NULL,bot_id CHAR(36) NOT NULL,recipient BIGINT UNSIGNED NOT NULL,kind ENUM('BROADCAST','FOLLOWUP') NOT NULL,campaign_id CHAR(36) NULL,source_kind ENUM('MANUAL','QRIS') NULL,invoice_id CHAR(36) NULL,event_hash CHAR(64) NOT NULL,body TEXT NOT NULL,media_ref VARCHAR(2048) NULL,state ENUM('QUEUED','RETRY','SIMULATED','FAILED','SKIPPED') NOT NULL,attempts TINYINT UNSIGNED NOT NULL DEFAULT 0,due_at DATETIME(6) NOT NULL,created_at DATETIME(6) NOT NULL,PRIMARY KEY(business_id,id),UNIQUE(business_id,event_hash),INDEX(business_id,state,due_at),FOREIGN KEY(business_id,bot_id) REFERENCES bp_bot(business_id,id),FOREIGN KEY(business_id,campaign_id) REFERENCES bp_campaign(business_id,id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+  DB::statement("CREATE TABLE bp_campaign_log (business_id CHAR(36) NOT NULL,job_id CHAR(36) NOT NULL,attempt TINYINT UNSIGNED NOT NULL,result VARCHAR(24) NOT NULL,created_at DATETIME(6) NOT NULL,PRIMARY KEY(business_id,job_id,attempt),INDEX(business_id,created_at),FOREIGN KEY(business_id,job_id) REFERENCES bp_campaign_job(business_id,id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+ }
+ public function down():void{throw new RuntimeException('Forward-only');}
+};
