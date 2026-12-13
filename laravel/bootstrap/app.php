@@ -14,5 +14,10 @@ return Application::configure(basePath: dirname(__DIR__))
   $middleware->trustProxies(at:'*',headers:Request::HEADER_X_FORWARDED_PROTO);
   $middleware->append(\App\Http\SecurityHeaders::class);
  })
- ->withExceptions(static function($exceptions):void{$exceptions->dontFlash(['current_password','password','password_confirmation','token','bot_token','magic_token','setup_token','bank_account','qris_api_key','qris_webhook_secret','invoice_token','nonce','reference']);})
+ ->withExceptions(static function($exceptions):void{
+  $exceptions->dontFlash(['current_password','password','password_confirmation','token','bot_token','magic_token','setup_token','bank_account','qris_api_key','qris_webhook_secret','invoice_token','nonce','reference','body','media','proof','file']);
+  // Query exceptions can include bindings (member data and credentials); log only type.
+  $exceptions->report(static function(\Illuminate\Database\QueryException $e){\Illuminate\Support\Facades\Log::warning('V3 database operation failed',['type'=>get_class($e)]);return false;});
+  $exceptions->respond(static function($response){return \App\Http\SecurityHeaders::apply(request(),$response);});
+ })
  ->create();

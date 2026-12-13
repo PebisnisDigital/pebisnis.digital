@@ -28,10 +28,8 @@ final class BusinessAdmin{
    abort_unless(is_string($row->email)&&hash_equals($email,$row->email)&&is_string($row->password_hash)&&in_array(password_get_info($row->password_hash)['algoName'],['bcrypt','argon2id'],true),503);
    return [$email,$row->password_hash];
   }
-  if(config('business.admin_setup_mode')===true||getenv('BP_CI_FIXTURE')!=='1')return [$email,null];
-  $hash=(string)config('business.admin_password_hash');
-  abort_unless(in_array(password_get_info($hash)['algoName'],['bcrypt','argon2id'],true),503);
-  return [$email,$hash];
+  // Only the activated database account can authenticate; no runtime fixture fallback.
+  return [$email,null];
  }
  private static function authorized(Request $r):bool{
   [$email,$hash]=self::credentials();

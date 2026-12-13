@@ -22,7 +22,7 @@ try{
  foreach($tables as $t){
   if(!preg_match('/^bp_[a-z0-9_]+$/D',$t))throw new RuntimeException('Unexpected table');
   $priv=in_array($t,['bp_environment','bp_migrations'],true)?'SELECT':($t==='bp_admin_account'?'SELECT, UPDATE':(in_array($t,['bp_partner_profile','bp_owner_capture','bp_bot_branding','bp_price_schedule_draft','bp_manual_invoice','bp_bank_change_draft','bp_qris_invoice','bp_qris_mock_provider','bp_buyer_access','bp_invoice_buyer','bp_message_template_draft','bp_notify_setting','bp_notify_job','bp_marketing_consent','bp_campaign','bp_followup_setting','bp_campaign_job','bp_content_import','bp_content_delivery','bp_content_schedule'],true)?'SELECT, INSERT, UPDATE':'SELECT, INSERT, UPDATE, DELETE'));
-  $priv=in_array($t,['bp_message_template_revision','bp_notify_log','bp_campaign_log','bp_content_url'],true)?'SELECT, INSERT':$priv;
+  $priv=in_array($t,['bp_audit','bp_message_template_revision','bp_notify_log','bp_campaign_log','bp_content_url'],true)?'SELECT, INSERT':$priv;
   $db->exec("GRANT $priv ON pebisnis_business_dev.`$t` TO 'bp_web'@'%'");
  }
  $db->exec("DROP USER 'bp_migrator'@'%'");

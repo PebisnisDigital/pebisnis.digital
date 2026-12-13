@@ -22,6 +22,8 @@ final class CentralCsPolicy{
    if(in_array($kind,['PHOTO','DOCUMENT'],true)&&(!is_string($file)||strlen($file)>512||!preg_match('/^[A-Za-z0-9_-]+$/D',$file)))return null;
    if($kind==='TEXT'&&trim($body)==='')return null;
    if(strlen($body)>16384)return null;
+   // Do not persist a pasted bearer token or payment credential in a support transcript.
+   $body=preg_replace('/(?<![A-Za-z0-9_-])(?:[1-9][0-9]{5,15}:[A-Za-z0-9_-]{30,100}|[a-fA-F0-9]{64})(?![A-Za-z0-9_-])/','[KREDENSIAL DISEMBUNYIKAN]',$body);
   }
   $chat=$m['chat']??null;if(!is_array($chat)||!is_array($f)||($chat['type']??null)!=='private'||($f['is_bot']??null)!==false||!is_int($f['id']??null)||$f['id']<=0||($chat['id']??null)!==$f['id'])return null;
   $first=is_string($f['first_name']??null)?$f['first_name']:'';$last=is_string($f['last_name']??null)?$f['last_name']:'';

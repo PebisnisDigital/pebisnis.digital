@@ -9,7 +9,7 @@ final class BuyerAccess{
  private static function business(string $biz):object{self::guard();$b=DB::table('bp_business')->where(['id'=>$biz,'status'=>'DRAFT'])->lockForUpdate()->first();abort_unless($b,409);return $b;}
  private static function table(string $kind):string{return match($kind){'MANUAL'=>'bp_manual_invoice','QRIS'=>'bp_qris_invoice',default=>abort(422)};}
  private static function invoice(string $biz,string $kind,string $id):object{$r=DB::table(self::table($kind))->where(['business_id'=>$biz,'id'=>$id,'catalog_id'=>SingleProduct::ID])->lockForUpdate()->first();abort_unless($r,404);return $r;}
- private static function paid(string $kind,object $r):bool{return $r->access_state==='AWAITING_STAGE15'&&($kind==='MANUAL'?$r->status==='APPROVED'&&$r->reviewed_at!==null&&$r->proof_encrypted!==null:$r->status==='PAID'&&$r->paid_at!==null&&str_starts_with($r->provider_id,'MOCK-'));}
+ private static function paid(string $kind,object $r):bool{return $r->access_state==='AWAITING_STAGE15'&&($kind==='MANUAL'?$r->status==='APPROVED'&&$r->reviewed_at!==null&&$r->proof_encrypted!==null:$r->status==='PAID'&&$r->paid_at!==null&&str_starts_with($r->provider_id,'MOCK-')&&$r->credit_amount!==null&&$r->admin_fee!==null&&(int)$r->credit_amount>=0&&(int)$r->admin_fee>=0&&(int)$r->credit_amount+(int)$r->admin_fee===(int)$r->amount);}
  private static function customer(object $b,string $bot,int $uid):object{
   $t=DB::table('bp_bot')->where(['business_id'=>$b->id,'id'=>$bot])->lockForUpdate()->first();$o=DB::table('bp_owner')->where(['business_id'=>$b->id,'telegram_user_id'=>$uid])->lockForUpdate()->first();
   abort_unless($t&&BotConnection::approved((string)$t->telegram_bot_id)&&BotMenu::role($t,$b,$o,$uid)==='CUSTOMER',403);return $t;
