@@ -101,7 +101,7 @@ try{
  ck(BusinessAdmin::canPreview(adminRequest('/admin')),'internal authenticated render fixture');
  foreach(BusinessAdmin::MENUS as $key=>$label){
   $r=adminRequest('/admin?menu='.$key.(in_array($key,['dashboard','mitra','scheduler','statistik','member','transaksi','kalender','riwayat','broadcast','followup'],true)?'&bisnis='.$a['biz']:($key==='saya'?'&bisnis='.$center['biz']:'')));
-  $html=renderResponse((new BusinessAdmin())->page($r));ck(strlen($html)>500&&str_contains($html,'PEBISNIS.DIGITAL'),'admin menu renders '.$key);
+  echo 'CHECK ADMIN '.$key."\n";$html=renderResponse((new BusinessAdmin())->page($r));ck(strlen($html)>500&&str_contains($html,'PEBISNIS.DIGITAL'),'admin menu renders '.$key);
  }
  $pages=[
   ['/admin/analytics?business='.$a['biz'],\App\Http\BusinessAnalyticsAdmin::class,'page',[]],
@@ -118,7 +118,7 @@ try{
   ['/admin/mitra/'.$a['biz'].'/broadcast',\App\Http\CampaignAdmin::class,'page',[$a['biz']]],
   ['/akses?preview=1',SandboxBuyer::class,'access',[]]
  ];
- foreach($pages as [$url,$class,$method,$args]){$r=adminRequest($url);$route=app('router')->getRoutes()->match($r);$r->setRouteResolver(fn()=>$route);$html=renderResponse((new $class())->$method($r,...$args));ck(strlen($html)>500,'detail renders '.basename(parse_url($url,PHP_URL_PATH)));}
+ foreach($pages as [$url,$class,$method,$args]){$r=adminRequest($url);$route=app('router')->getRoutes()->match($r);$r->setRouteResolver(fn()=>$route);echo 'CHECK DETAIL '.$class."\n";$html=renderResponse((new $class())->$method($r,...$args));ck(strlen($html)>500,'detail renders '.basename(parse_url($url,PHP_URL_PATH)));}
  $app['session']->driver()->forget('bp_admin');
  deny(fn()=>(new ContentAdmin())->page(adminRequest('/admin/bank-materi')),403,'anonymous content denied');
  ck(!str_contains(renderResponse((new SandboxBuyer())->access(adminRequest('/akses?preview=1'))),'Integration EPS 001'),'anonymous feed hides drafts');
@@ -126,6 +126,6 @@ try{
  ck(!array_diff($calls,['getMe','getWebhookInfo','setWebhook']),'only mocked connection API; no send/payment transport');
  DB::rollBack();foreach($counts as $table=>$n)ck(DB::table($table)->count()===$n,'rollback '.$table);
  ck(C::inventory()===$inventory&&B::snapshot(null)['turnover']===$baseline['turnover'],'baseline inventory and turnover restored');
-}catch(Throwable $e){$failed=true;echo 'FAIL '.($e instanceof RuntimeException&&!($e instanceof \Illuminate\Database\QueryException)?$e->getMessage():get_class($e)).' at '.basename($e->getFile()).':'.$e->getLine().($e instanceof HttpExceptionInterface?' HTTP '.$e->getStatusCode():'')."\n";foreach(array_slice($e->getTrace(),0,6) as $frame)echo 'TRACE '.basename($frame['file']??'').':'.($frame['line']??0).' '.($frame['function']??'')."\n";}
+}catch(Throwable $e){$failed=true;echo 'FAIL '.($e instanceof RuntimeException&&!($e instanceof \Illuminate\Database\QueryException)?$e->getMessage():get_class($e)).' at '.basename($e->getFile()).':'.$e->getLine().($e instanceof HttpExceptionInterface?' HTTP '.$e->getStatusCode():'')."\n";$cause=$e;while($cause->getPrevious())$cause=$cause->getPrevious();echo 'CAUSE '.get_class($cause).' '.basename($cause->getFile()).':'.$cause->getLine()."\n";foreach(['Undefined variable','Undefined array key','syntax error','unexpected token','Attempt to read property','Call to undefined','Unclosed'] as $category)if(str_contains($cause->getMessage(),$category))echo 'CATEGORY '.$category."\n";foreach(array_slice($e->getTrace(),0,6) as $frame)echo 'TRACE '.basename($frame['file']??'').':'.($frame['line']??0).' '.($frame['function']??'')."\n";}
 finally{while(DB::transactionLevel()>$level)DB::rollBack();@unlink($file);}
 if($failed)exit(1);echo "BP_INTEGRATION_PASS: 3 tenants, onboarding, content, payments, access, notifications, campaigns, license and admin renders; rollback; LIVE OFF\n";
