@@ -48,7 +48,7 @@ final class BuatQrisSandbox{
    $id=(string)Str::uuid();$token=bin2hex(random_bytes(32));$res=self::transport($biz,$c,self::createRequest($c,$amount,$id,$biz));$d=$res['data']??[];
    abort_unless(($res['success']??null)===true&&($d['is_test']??null)===true&&($d['status']??null)==='pending'&&($d['amount']??null)===$amount&&is_int($d['total_amount']??null)&&$d['total_amount']>=$amount&&preg_match('/^MOCK-[a-f0-9]{32}$/D',$d['transaction_id']??''),409);
    $at=now('UTC');DB::table('bp_qris_invoice')->insert(['business_id'=>$biz,'id'=>$id,'request_key'=>$request,'catalog_id'=>SingleProduct::ID,'offer_id'=>$o->id,'price_revision'=>$quote['price_revision'],'account_hash'=>$c['account_hash'],'credential_hash'=>$c['credential_hash'],'provider_id'=>$d['transaction_id'],'amount'=>$amount,'total_amount'=>$d['total_amount'],'token_hash'=>hash('sha256',$token),'status'=>'PENDING','created_at'=>$at,'expires_at'=>$at->copy()->addMinutes(30)]);
-   self::audit($biz,'QRIS_MOCK_ISSUED',$uid,['invoice_id'=>$id]);return compact('id','token');
+   self::audit($biz,'QRIS_MOCK_ISSUED',$uid,['invoice_id'=>$id]);Notifications::invoice($biz,'QRIS',$id,'checkout');return compact('id','token');
   });
  }
  public static function row(string $biz,string $id):object{self::guard();$r=DB::table('bp_qris_invoice')->where(['business_id'=>$biz,'id'=>$id,'catalog_id'=>SingleProduct::ID])->first();abort_unless($r,404);return $r;}
@@ -83,7 +83,7 @@ final class BuatQrisSandbox{
    abort_unless($r->status==='PENDING',409,'Status final tidak dapat ditimpa.');
    $fields=['status'=>$target,'access_state'=>$target==='PAID'?'AWAITING_STAGE15':'LOCKED'];
    if(in_array($target,['PAID','REVIEW'],true))$fields+=['credit_amount'=>$d['credit_amount'],'admin_fee'=>$d['admin_fee'],'paid_at'=>$paid->setTimezone('UTC')->format('Y-m-d H:i:s.u')];
-   DB::table('bp_qris_invoice')->where(['business_id'=>$biz,'id'=>$r->id])->update($fields);self::audit($biz,'QRIS_MOCK_'.$target,null,['invoice_id'=>$r->id]);if($target==='PAID')BuyerAccess::settled($biz,'QRIS',$r->id);return $target;
+   DB::table('bp_qris_invoice')->where(['business_id'=>$biz,'id'=>$r->id])->update($fields);self::audit($biz,'QRIS_MOCK_'.$target,null,['invoice_id'=>$r->id]);if($target==='PAID')BuyerAccess::settled($biz,'QRIS',$r->id);if(in_array($target,['PAID','FAILED'],true))Notifications::invoice($biz,'QRIS',$r->id,$target==='PAID'?'paid':'rejected');return $target;
   });
  }
  // Only Superadmin controller may invoke this fixture mutation; never a public pay endpoint.

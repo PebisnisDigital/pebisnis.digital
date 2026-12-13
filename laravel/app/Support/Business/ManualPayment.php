@@ -47,7 +47,7 @@ final class ManualPayment{
    $o=$offers->first();$k=['business_id'=>$biz,'offer_id'=>$o->id];$rev=DB::table('bp_price_current')->where($k)->value('revision');$p=DB::table('bp_price')->where($k+['revision'=>$rev])->first();abort_unless($p,409);
    $quote=PricePolicy::snapshot($biz,$o,$p,new \DateTimeImmutable('now',new \DateTimeZone('UTC')));$id=(string)Str::uuid();$token=bin2hex(random_bytes(32));$at=now('UTC');
    DB::table('bp_manual_invoice')->insert(['business_id'=>$biz,'id'=>$id,'request_key'=>$request,'catalog_id'=>SingleProduct::ID,'offer_id'=>$o->id,'price_revision'=>$quote['price_revision'],'amount'=>$quote['amount'],'bank_snapshot'=>json_encode(['name'=>$bank['name'],'masked'=>$bank['masked']],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),'token_hash'=>hash('sha256',$token),'status'=>'WAITING_PROOF','created_at'=>$at,'expires_at'=>$at->copy()->addHours(24)]);
-   self::audit($biz,$uid,'MANUAL_INVOICE_ISSUED',['invoice_id'=>$id]);return compact('id','token');
+   self::audit($biz,$uid,'MANUAL_INVOICE_ISSUED',['invoice_id'=>$id]);Notifications::invoice($biz,'MANUAL',$id,'checkout');return compact('id','token');
   });
  }
  public static function invoice(string $id):object{
@@ -69,7 +69,7 @@ final class ManualPayment{
    $hash=hash('sha256',$jpg);$ref=hash_hmac('sha256',$reference,(string)config('app.key'));
    abort_if(DB::table('bp_manual_invoice')->where('business_id',$r->business_id)->where(fn($q)=>$q->where('proof_hash',$hash)->orWhere('reference_hash',$ref))->exists(),409,'Bukti atau referensi sudah digunakan untuk invoice lain.');
    $enc=Crypt::encryptString(json_encode(['business'=>$r->business_id,'invoice'=>$id,'image'=>base64_encode($jpg)],JSON_THROW_ON_ERROR));
-   DB::table('bp_manual_invoice')->where(['business_id'=>$r->business_id,'id'=>$id])->update(['status'=>'PENDING','proof_hash'=>$hash,'reference_hash'=>$ref,'proof_encrypted'=>$enc,'submitted_at'=>now('UTC')]);self::audit($r->business_id,null,'MANUAL_PROOF_SUBMITTED',['invoice_id'=>$id,'source'=>'BUYER_LINK']);
+   DB::table('bp_manual_invoice')->where(['business_id'=>$r->business_id,'id'=>$id])->update(['status'=>'PENDING','proof_hash'=>$hash,'reference_hash'=>$ref,'proof_encrypted'=>$enc,'submitted_at'=>now('UTC')]);self::audit($r->business_id,null,'MANUAL_PROOF_SUBMITTED',['invoice_id'=>$id,'source'=>'BUYER_LINK']);Notifications::invoice($r->business_id,'MANUAL',$id,'proof');
   });
  }
  public static function reviewLink(string $biz,string $bot,int $uid,string $id):string{
@@ -99,7 +99,7 @@ final class ManualPayment{
   DB::transaction(function()use($biz,$bot,$uid,$id,$decision,$grant){
    self::scope($biz,$bot,$uid);if($uid!==null){abort_unless(($grant['business']??null)===$biz&&($grant['bot']??null)===$bot&&($grant['uid']??null)===$uid,403);self::reviewGrant($grant,$id);}
    $r=DB::table('bp_manual_invoice')->where(['business_id'=>$biz,'id'=>$id])->lockForUpdate()->first();abort_unless($r&&$r->status==='PENDING'&&$r->proof_encrypted,409,'Invoice bukan pending review.');
-   DB::table('bp_manual_invoice')->where(['business_id'=>$biz,'id'=>$id])->update(['status'=>$decision,'review_actor'=>self::actor($uid),'reviewed_at'=>now('UTC'),'access_state'=>$decision==='APPROVED'?'AWAITING_STAGE15':'LOCKED']);self::audit($biz,$uid,'MANUAL_'.$decision,['invoice_id'=>$id]);if($decision==='APPROVED')BuyerAccess::settled($biz,'MANUAL',$id);
+   DB::table('bp_manual_invoice')->where(['business_id'=>$biz,'id'=>$id])->update(['status'=>$decision,'review_actor'=>self::actor($uid),'reviewed_at'=>now('UTC'),'access_state'=>$decision==='APPROVED'?'AWAITING_STAGE15':'LOCKED']);self::audit($biz,$uid,'MANUAL_'.$decision,['invoice_id'=>$id]);if($decision==='APPROVED')BuyerAccess::settled($biz,'MANUAL',$id);Notifications::invoice($biz,'MANUAL',$id,$decision==='APPROVED'?'paid':'rejected');
   });
  }
  public static function image(object $r):string{

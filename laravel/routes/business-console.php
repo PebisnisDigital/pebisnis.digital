@@ -14,3 +14,8 @@ Artisan::command('business:install-schema',function(){
  if(!is_dir($path))throw new \RuntimeException('Business migrations unavailable');
  return $this->call('migrate',['--path'=>[$path],'--realpath'=>true,'--force'=>true]);
 })->purpose('Explicit isolated Business schema installer');
+
+Artisan::command('business:notify-tick {business} {--fail}',function(){
+ $id=$this->argument('business');if(!is_string($id)||!Str::isUuid($id))return 1;
+ $this->line(json_encode(\App\Support\Business\Notifications::tick($id,null,(bool)$this->option('fail')),JSON_THROW_ON_ERROR));return 0;
+})->purpose('Explicit notification sandbox tick; no outbound transport');

@@ -91,3 +91,7 @@ Route::get('/admin/analytics',[\App\Http\BusinessAnalyticsAdmin::class,'page'])-
 Route::get('/admin/mitra/{id}/redaksi',[\App\Http\MessageTemplateAdmin::class,'page'])->whereUuid('id');
 Route::post('/admin/mitra/{id}/redaksi',[\App\Http\MessageTemplateAdmin::class,'draft'])->whereUuid('id')->middleware('throttle:10,1');
 Route::post('/admin/mitra/{id}/redaksi/confirm',[\App\Http\MessageTemplateAdmin::class,'confirm'])->whereUuid('id')->middleware('throttle:10,1');
+
+Route::get('/admin/mitra/{id}/notifikasi',[\App\Http\NotificationAdmin::class,'page'])->whereUuid('id');
+Route::post('/admin/mitra/{id}/notifikasi/setting',[\App\Http\NotificationAdmin::class,'setting'])->whereUuid('id')->middleware('throttle:20,1');
+Route::post('/admin/mitra/{id}/notifikasi/tick',[\App\Http\NotificationAdmin::class,'tick'])->whereUuid('id')->middleware('throttle:6,1');

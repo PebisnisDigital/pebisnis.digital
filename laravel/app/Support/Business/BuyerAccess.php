@@ -24,7 +24,7 @@ final class BuyerAccess{
    if($old){abort_unless($old->bot_id===$bot&&(int)$old->telegram_user_id===$uid,409,'Invoice sudah dikaitkan.');return;}
    abort_unless(in_array($r->status,$kind==='MANUAL'?['WAITING_PROOF','PENDING']:['PENDING'],true)&&\Carbon\CarbonImmutable::parse($r->expires_at,'UTC')->isFuture(),409,'Kaitkan identitas sebelum pembayaran disetujui.');
    DB::table('bp_invoice_buyer')->insert($key+['bot_id'=>$bot,'telegram_user_id'=>$uid,'claimed_at'=>now('UTC')]);
-   self::audit($biz,'BUYER_INVOICE_BOUND',$uid,['kind'=>$kind,'invoice_id'=>$invoice,'bot_id'=>$bot]);
+   self::audit($biz,'BUYER_INVOICE_BOUND',$uid,['kind'=>$kind,'invoice_id'=>$invoice,'bot_id'=>$bot]);Notifications::member($biz,$bot,$uid);Notifications::invoice($biz,$kind,$invoice,'checkout',false);if($kind==='MANUAL'&&$r->status==='PENDING')Notifications::invoice($biz,$kind,$invoice,'proof',false);
   });
  }
  // Called in the settlement transaction; unbound legacy invoices remain awaiting reconciliation.
@@ -53,7 +53,7 @@ final class BuyerAccess{
    $b=self::business($biz);$g=DB::table('bp_buyer_access')->where(['business_id'=>$biz,'id'=>$id])->lockForUpdate()->first();abort_unless($g&&self::valid($g),409);
    if($uid!==null){abort_unless($bot!==null&&(int)$g->telegram_user_id===$uid&&$g->bot_id===$bot,403);self::customer($b,$bot,$uid);}else abort_unless($bot===null,403);
    $token=bin2hex(random_bytes(32));DB::table('bp_buyer_access')->where(['business_id'=>$biz,'id'=>$id])->update(['token_hash'=>hash('sha256',$token),'token_expires'=>now('UTC')->addMinutes(30),'used_at'=>null,'session_expires'=>null]);
-   self::audit($biz,'BUYER_MAGIC_ISSUED',$uid,['access_id'=>$id,'source'=>$uid===null?'SUPERADMIN':'BUYER']);return $token;
+   self::audit($biz,'BUYER_MAGIC_ISSUED',$uid,['access_id'=>$id,'source'=>$uid===null?'SUPERADMIN':'BUYER']);Notifications::magic($biz,$id,hash('sha256',$token));return $token;
   });
  }
  public static function revoke(string $biz,string $id):void{

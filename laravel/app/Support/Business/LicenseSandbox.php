@@ -50,14 +50,14 @@ final class LicenseSandbox{
    $starts=$old&&$old>$at?$t->starts_at:$at;
    DB::table('bp_sb_license_term')->updateOrInsert($key,['starts_at'=>$starts,'expires_at'=>$end,'suspended'=>$t?(int)$t->suspended:0]);
    DB::table('bp_sb_license_order')->where($key+['id'=>$id])->update(['status'=>'PAID','paid_at'=>now('UTC'),'previous_expiry'=>$old,'new_expiry'=>$end]);
-   self::audit($business,'SB_LICENSE_RENEWED',$catalog);
+   self::audit($business,'SB_LICENSE_RENEWED',$catalog);Notifications::license($business,'renew:'.$id,'Lisensi uji diperpanjang sampai '.$end->format('d/m/Y H:i').' UTC.');
   });
  }
  public static function suspend(string $business,string $catalog,bool $hold):void{
   self::guard();DB::transaction(function()use($business,$catalog,$hold){
    self::lock($business,$catalog);$t=self::term($business,$catalog);abort_unless($t,404);
    DB::table('bp_sb_license_term')->where(['business_id'=>$business,'catalog_id'=>$catalog])->update(['suspended'=>$hold?1:0]);
-   self::audit($business,$hold?'SB_LICENSE_SUSPENDED':'SB_LICENSE_RESUMED',$catalog);
+   self::audit($business,$hold?'SB_LICENSE_SUSPENDED':'SB_LICENSE_RESUMED',$catalog);if((bool)$t->suspended!==$hold)Notifications::license($business,'state:'.(string)Str::uuid(),$hold?'Lisensi uji ditangguhkan.':'Lisensi uji diaktifkan kembali.');
   });
  }
  public static function tick(string $business,\DateTimeImmutable $at):void{
@@ -67,7 +67,7 @@ final class LicenseSandbox{
    $key=['business_id'=>$business,'catalog_id'=>$t->catalog_id,'expires_at'=>$t->expires_at,'milestone'=>$m];
    if(DB::table('bp_sb_license_reminder')->where($key)->exists())continue;
    $text='PREVIEW LISENSI · '.$m."\nBerakhir WIB: ".$expiry->setTimezone(new \DateTimeZone('Asia/Jakarta'))->format('d/m/Y H:i')."\nPerpanjang melalui Admin Pusat. Tidak ada pesan nyata.";
-   DB::table('bp_sb_license_reminder')->insert($key+['preview_text'=>$text,'virtual_at'=>$at]);
+   DB::table('bp_sb_license_reminder')->insert($key+['preview_text'=>$text,'virtual_at'=>$at]);Notifications::license($business,'reminder:'.$t->expires_at.':'.$m,$text);
   }
  }
  private static function audit(string $business,string $action,string $catalog):void{
