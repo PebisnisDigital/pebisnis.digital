@@ -10,7 +10,6 @@ Route::get('/admin',[BusinessAdmin::class,'page']);
 Route::post('/admin/bisnis',[BusinessAdmin::class,'create'])->middleware('throttle:15,1');
 Route::post('/admin/lisensi/draft',[BusinessAdmin::class,'draftLicense'])->middleware('throttle:15,1');
 Route::post('/admin/onboarding/owner',[BusinessAdmin::class,'assignOwner'])->middleware('throttle:10,1');
-Route::post('/admin/onboarding/invite',[BusinessAdmin::class,'issueInvite'])->middleware('throttle:5,1');
 Route::post('/admin/bot/register',[BusinessAdmin::class,'registerBot'])->middleware('throttle:3,1');
 Route::post('/admin/bot/connect',[BusinessAdmin::class,'connectBot'])->middleware('throttle:3,1');
 Route::post('/admin/bot/inspect',[BusinessAdmin::class,'inspectBot'])->middleware('throttle:5,1');
@@ -43,3 +42,8 @@ Route::post('/admin/bisnis/edit',[\App\Http\CentralProducts::class,'editBusiness
 Route::post('/admin/mitra',[\App\Http\PartnerAdmin::class,'save'])->middleware('throttle:10,1');
 Route::get('/admin/mitra/{id}/edit',[\App\Http\PartnerAdmin::class,'edit'])->whereUuid('id');
 Route::post('/admin/mitra/{id}',[\App\Http\PartnerAdmin::class,'save'])->whereUuid('id')->middleware('throttle:10,1');
+
+Route::get('/admin/mitra/{id}/user-id',[\App\Http\OwnerCaptureAdmin::class,'page'])->whereUuid('id')->name('bp.owner.capture');
+Route::post('/admin/mitra/{id}/user-id',[\App\Http\OwnerCaptureAdmin::class,'issue'])->whereUuid('id')->middleware('throttle:5,1');
+Route::post('/admin/mitra/{id}/user-id/{capture}/approve',[\App\Http\OwnerCaptureAdmin::class,'approve'])->whereUuid(['id','capture'])->middleware('throttle:5,1');
+Route::post('/admin/mitra/{id}/user-id/{capture}/revoke',[\App\Http\OwnerCaptureAdmin::class,'revoke'])->whereUuid(['id','capture'])->middleware('throttle:5,1');

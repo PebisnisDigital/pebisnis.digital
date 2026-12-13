@@ -40,20 +40,8 @@
 </div>
 @empty<p>Belum ada preview. Memerlukan webhook bot uji dan mode preview aktif.</p>@endforelse
 <h2 class="bp-space">Verifikasi kepemilikan</h2>
-@if($selected->status==='DRAFT')
-@if($owners->isEmpty())
-<form method="post" action="/admin/onboarding/owner">@csrf<input type="hidden" name="business_id" value="{{ $selected->id }}"><label>Telegram User ID<input name="owner_id" pattern="[1-9][0-9]{0,15}" inputmode="numeric" required></label><button>Tetapkan Pemilik</button></form>
-@endif
-@if($ownerLink)<div class="notice"><p>Link pribadi sekali pakai, berlaku 30 menit. Salin sekarang; tidak ditampilkan kembali.</p><input aria-label="Link verifikasi" readonly value="{{ $ownerLink }}"></div>@endif
-@foreach($owners as $o)
-@if($o->role==='OWNER'&&!$o->verified_at&&!$o->revoked_at)
-@if($connectionEnabled&&$eligibleBots->isNotEmpty())
-<form method="post" action="/admin/onboarding/invite">@csrf<input type="hidden" name="business_id" value="{{ $selected->id }}"><input type="hidden" name="owner_id" value="{{ $o->telegram_user_id }}"><div class="edit-grid"><label>Bot terverifikasi<select name="bot_id">@foreach($eligibleBots as $bot)<option value="{{ $bot->id }}">{{ $bot->username }}</option>@endforeach</select></label></div><button>Buat Link Verifikasi</button></form>
-@else<p>Menunggu bot baru diverifikasi pada Tahap 05. Belum dapat membuat link.</p>@endif
-@endif
-@endforeach
-@endif
-@forelse($invites as $i)<p>Undangan · {{ $i->used_at?'Digunakan':($i->revoked_at?'Dicabut':(\Carbon\CarbonImmutable::parse($i->expires_at,'UTC')->isPast()?'Kedaluwarsa':'Menunggu')) }} · {{ $i->expires_at }} UTC</p>@empty<p>Belum ada undangan.</p>@endforelse
+<p>Pengambilan User ID otomatis dan persetujuan OWNER dilakukan di halaman verifikasi khusus.</p>
+<p><a class="bp-primary" href="/admin/mitra/{{ $selected->id }}/user-id">AMBIL USER ID / STATUS VERIFIKASI</a></p>
 <p>Verifikasi pemilik tidak mengaktifkan bisnis, bot jualan, atau lisensi.</p><h2>Harga produk</h2>@forelse($offers as $o)<p>{{ $o->title }} · {{ $o->normal_amount??'Belum ditetapkan' }} {{ $o->currency }} · {{ $o->status }}</p>@empty<p>Belum ada penawaran. Harga nantinya diatur pemilik melalui bot.</p>@endforelse</section>@endif
 @elseif($tab==='tambah')
 @include('business.partner-form')

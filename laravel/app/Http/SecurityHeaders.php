@@ -10,7 +10,7 @@ class SecurityHeaders {
   $response->headers->set('X-Content-Type-Options','nosniff');
   $response->headers->set('X-Frame-Options','DENY');
   $response->headers->set('Referrer-Policy','no-referrer');
-  $response->headers->set('Content-Security-Policy',"default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'".($request->routeIs('bp.sandbox.access','bp.original.access','bp.admin.activation')?"; script-src 'self'":""));
+  $response->headers->set('Content-Security-Policy',"default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'".($request->routeIs('bp.sandbox.access','bp.original.access','bp.admin.activation','bp.owner.capture')?"; script-src 'self'":""));
   return $response;
  }
 }
