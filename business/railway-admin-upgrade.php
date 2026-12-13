@@ -50,12 +50,12 @@ try{
  [$s,$html]=request('/admin/aktivasi',$jar);ck($s===200,'activation still available');
  [$s]=request('/admin/aktivasi',$jar,'POST',['_token'=>csrf($html),'setup_token'=>$testToken,'password'=>$testPassword,'password_confirmation'=>$testPassword]);ck($s===302,'set password with one-time token');
  [$s]=request('/admin/aktivasi',$jar);ck($s===404,'activation locked after use');
- [$s,$html,$heads]=request('/login',$jar);ck($s===200,'login form');
+ [$s,$html,$heads]=request('/login',$jar);ck($s===200,'login form status '.$s);
  $cookieLines=implode("\n",array_filter($heads,fn($h)=>stripos($h,'Set-Cookie: pebisnis_business_session=')===0));
  ck(stripos($cookieLines,'secure')!==false&&stripos($cookieLines,'httponly')!==false&&stripos($cookieLines,'samesite=lax')!==false,'secure HttpOnly SameSite session cookie');
- $before=$jar;[$s]=request('/login',$jar,'POST',['_token'=>csrf($html),'email'=>getenv('BUSINESS_ADMIN_EMAIL'),'password'=>'invalid-fixture-password']);ck($s===422,'wrong password denied');
+ $before=$jar;[$s]=request('/login',$jar,'POST',['_token'=>csrf($html),'email'=>getenv('BUSINESS_ADMIN_EMAIL'),'password'=>'invalid-fixture-password']);ck($s===422,'wrong password denied status '.$s);
  [$s,$html]=request('/login',$jar);ck($s===200,'login retry form');
- [$s]=request('/login',$jar,'POST',['_token'=>csrf($html),'email'=>getenv('BUSINESS_ADMIN_EMAIL'),'password'=>$testPassword]);ck($s===302,'valid password login');
+ [$s]=request('/login',$jar,'POST',['_token'=>csrf($html),'email'=>getenv('BUSINESS_ADMIN_EMAIL'),'password'=>$testPassword]);ck($s===302,'valid password login status '.$s);
  [$s]=request('/admin',$before);ck($s===302,'prelogin session cannot access admin');
  $menus=['dashboard','saya','mitra','tambah','materi','lisensi','bot','statistik','pendapatan','pembayaran','cs','scheduler','monitor','pengaturan','member','transaksi','kalender','riwayat','broadcast','followup'];
  foreach($menus as $menu){[$s,$html]=request('/admin?menu='.$menu,$jar);ck($s===200&&str_contains($html,'SUPERADMIN'),'admin menu '.$menu.' status '.$s);}
@@ -72,6 +72,7 @@ finally{
  if($db&&is_string($testPassword)){
   try{$h=$db->query('SELECT password_hash FROM bp_admin_account WHERE id=1')->fetchColumn();if(is_string($h)&&password_verify($testPassword,$h)){$db->prepare('UPDATE bp_admin_account SET email=NULL,password_hash=NULL,activated_at=NULL WHERE id=1 AND password_hash=?')->execute([$h]);}ck((int)$db->query('SELECT COUNT(*) FROM bp_admin_account WHERE id=1 AND activated_at IS NULL AND password_hash IS NULL')->fetchColumn()===1,'synthetic admin removed; activation unclaimed');}catch(Throwable){$failed=true;}
  }
+ if($failed&&is_readable('/tmp/bp-admin-test.log')){ $log=file_get_contents('/tmp/bp-admin-test.log'); if(preg_match_all('/(?:production|business-development)\\.ERROR: ([^\\r\\n]{1,180})/',$log,$m)) {foreach($m[1] as $line){if(preg_match('/syntax error|unexpected|Unmatched|undefined variable/i',$line))echo 'View diagnostic: '.substr($line,0,120)."\n";}} }
  @unlink('/tmp/bp-admin-test.log');
 }
 if($failed)exit(1);echo "BP_ADMIN_STAGE05_PASS: 20 admin menus; setup, login, logout and session checks; no live operations\n";
