@@ -24,3 +24,8 @@ Artisan::command('business:campaign-tick {business} {--fail}',function(){
  $id=$this->argument('business');if(!is_string($id)||!Str::isUuid($id))return 1;
  $this->line(json_encode(\App\Support\Business\Campaigns::tick($id,null,(bool)$this->option('fail')),JSON_THROW_ON_ERROR));return 0;
 })->purpose('Explicit campaign sandbox tick; no outbound transport');
+
+Artisan::command('business:content-tick {business}',function(){
+ $id=$this->argument('business');if(!is_string($id)||!Str::isUuid($id))return 1;
+ $this->line(json_encode(\App\Support\Business\CentralContent::tick($id),JSON_THROW_ON_ERROR));return 0;
+})->purpose('Explicit content sandbox tick; no Telegram transport');

@@ -57,6 +57,7 @@ final class MenuPreview{
     }
     return $prefix.$text;
    }
+   if($menu==='materials'&&CentralContent::ready()){$d=CentralContent::inventory();$s=CentralContent::settings($business->id,$bot->id);return $prefix.'Bank pusat: '.$d['available'].'/365 episode. Jadwal bot: '.$s['hour'].':00 WIB · '.($s['enabled']?'ON uji':'OFF').($role==='OWNER'?"\n/jadwalmateri JAM on|off":'');}
    if($menu==='materials'){
     $q=DB::table('bp_license as l')->join('bp_catalog as c','c.id','=','l.catalog_id')->where('l.business_id',$business->id)->where('l.catalog_id',SingleProduct::ID)->select('c.title','c.status','c.expected_episodes','l.status as license_status')->selectSub(DB::table('bp_episode_current as e')->whereColumn('e.catalog_id','c.id')->selectRaw('COUNT(*)'),'published')->limit(10)->get();
     $lines=$q->map(fn($c)=>$c->title.' — '.$c->published.'/'.$c->expected_episodes.' · '.$c->license_status)->all();
@@ -84,7 +85,7 @@ final class MenuPreview{
   if($menu==='help')return $prefix.'🔒 Hubungi Admin — balasan chat belum aktif.';
   if($menu==='buy')return $prefix.'🔒 Penjualan belum aktif. Checkout eksternal tersedia melalui undangan sandbox admin; jangan transfer uang.';
   if($menu==='transfer')return $prefix.'🔒 Konfirmasi transfer belum aktif. Jangan mengirim bukti transfer atau uang.';
-  if($menu==='daily')return $prefix.'🔒 Materi Harian — satu episode per hari, terhapus setelah 24 jam. Pengiriman belum aktif.';
+  if($menu==='daily')return $prefix.'Materi Harian Uji — /materi untuk ikut, /stopmateri untuk berhenti. Satu episode per hari, simulasi hapus setelah 24 jam. LIVE OFF.';
   $member=DB::table('bp_member')->where(['business_id'=>$business->id,'bot_id'=>$bot->id,'telegram_user_id'=>$actor])->first(['id','paid_status','status']);
   if($menu==='access')return $prefix.'🔒 Akses materi belum aktif. '.($member?'Status pembelian: '.$member->paid_status.'.':'Belum ada pendaftaran.').' Tidak ada Magic Link yang diterbitkan dari menu ini.';
   if(!$member)return $prefix.'Belum ada pendaftaran. Preview ini tidak mendaftarkan member otomatis.';

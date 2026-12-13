@@ -26,6 +26,7 @@ final class BusinessTelegramWebhook{
   if(\App\Support\Business\MessageTemplates::receive($bot,$secret,$u))return response()->json(['ok'=>true]);
   if(\App\Support\Business\Notifications::receive($bot,$secret,$u))return response()->json(['ok'=>true]);
   if(\App\Support\Business\Campaigns::receive($bot,$secret,$u))return response()->json(['ok'=>true]);
+  if(\App\Support\Business\CentralContent::receive($bot,$secret,$u))return response()->json(['ok'=>true]);
   // Route all menu callbacks exclusively to menu policy. No fallback to CS or price mutations.
   $cb=$u['callback_query']['data']??null;
   if(is_string($cb)&&(str_starts_with($cb,'bp:o:')||str_starts_with($cb,'bp:c:'))){

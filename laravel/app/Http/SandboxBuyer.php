@@ -8,6 +8,7 @@ use App\Support\Business\CatalogBundle;
 final class SandboxBuyer{
  public function enter(){abort_unless(SandboxPayments::enabled(),404);return view('business.sandbox-access',['library'=>null]);}
  public function access(Request $r){
+  if($r->query('preview')==='1'&&\App\Support\Business\CentralContent::ready()&&BusinessAdmin::canPreview($r))return $this->centralPreview($r);
   if($r->query('redeem')==='1')return view('business.original-access');
   if(is_array($r->session()->get('bp_buyer_grant'))){
    if(\App\Support\Business\BuyerAccess::library($r->session()->get('bp_buyer_grant')))return $this->buyerFeed($r);
@@ -39,6 +40,16 @@ final class SandboxBuyer{
   return view($r->routeIs('bp.original.access')?'business.original-feed':'business.catalog-preview',compact('library','episodes','selected','filters'));
  }
 
+ private function centralPreview(Request $r){
+  $library=DB::table('bp_catalog')->where('id',\App\Support\Business\SingleProduct::ID)->first();
+  $filters=$r->validate(['pillar'=>'nullable|in:PIKIR,PRODUK,SISTEM,PEMBELI','q'=>'nullable|string|max:100','eps'=>'nullable|integer|min:1|max:365']);
+  $query=\App\Support\Business\CentralContent::latest();
+  if(!empty($filters['pillar']))$query->where('e.pillar',$filters['pillar']);
+  if(!empty($filters['q']))$query->where(fn($q)=>$q->where('e.title','like','%'.$filters['q'].'%')->orWhere('e.episode',ctype_digit($filters['q'])?(int)$filters['q']:0));
+  $selected=!empty($filters['eps'])?(clone $query)->where('e.episode',$filters['eps'])->first(['e.episode','e.title','e.pillar','e.parts','u.image_url']):null;
+  $episodes=$query->orderBy('e.episode')->paginate(24,['e.episode','e.title','e.pillar','e.revision','u.image_url'])->appends($r->only(['preview','pillar','q']));
+  return view('business.original-feed',compact('library','episodes','selected','filters')+['centralPreview'=>true]);
+ }
  private function buyerFeed(Request $r){
   $grant=$r->session()->get('bp_buyer_grant');$library=\App\Support\Business\BuyerAccess::library($grant);abort_unless($library,403,'Akses kedaluwarsa atau dicabut. Minta link baru.');
   $filters=$r->validate(['pillar'=>'nullable|in:PIKIR,PRODUK,SISTEM,PEMBELI','q'=>'nullable|string|max:100','eps'=>'nullable|integer|min:1|max:365']);

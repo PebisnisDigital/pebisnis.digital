@@ -102,3 +102,10 @@ Route::post('/admin/mitra/{id}/broadcast/confirm',[\App\Http\CampaignAdmin::clas
 Route::post('/admin/mitra/{id}/broadcast/{campaign}/cancel',[\App\Http\CampaignAdmin::class,'cancel'])->whereUuid(['id','campaign'])->middleware('throttle:6,1');
 Route::post('/admin/mitra/{id}/broadcast/setting',[\App\Http\CampaignAdmin::class,'setting'])->whereUuid('id')->middleware('throttle:6,1');
 Route::post('/admin/mitra/{id}/broadcast/tick',[\App\Http\CampaignAdmin::class,'tick'])->whereUuid('id')->middleware('throttle:6,1');
+
+Route::get('/admin/bank-materi',[\App\Http\ContentAdmin::class,'page']);
+Route::get('/admin/bank-materi/template',[\App\Http\ContentAdmin::class,'template']);
+Route::post('/admin/bank-materi/preview',[\App\Http\ContentAdmin::class,'preview'])->middleware('throttle:4,1');
+Route::post('/admin/bank-materi/confirm',[\App\Http\ContentAdmin::class,'confirm'])->middleware('throttle:4,1');
+Route::post('/admin/bank-materi/setting',[\App\Http\ContentAdmin::class,'setting'])->middleware('throttle:10,1');
+Route::post('/admin/bank-materi/tick',[\App\Http\ContentAdmin::class,'tick'])->middleware('throttle:6,1');

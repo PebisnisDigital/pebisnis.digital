@@ -54,6 +54,7 @@
 @elseif($tab==='tambah')
 @include('business.partner-form')
 @elseif($tab==='materi')
+<p><a class="bp-primary" href="/admin/bank-materi">Bank Materi &amp; Import XLSX</a></p>
 @forelse($catalogs as $c)<section class="panel"><div class="panel-head"><h2>{{ $c->title }}</h2><span class="status-pill">{{ $c->status }}</span></div><div class="metric-grid"><article><p class="tag">Target</p><strong>{{ $c->expected_episodes }}</strong></article><article><p class="tag">Terimport</p><strong>{{ $c->imported }}</strong></article><article><p class="tag">Terbit</p><strong>{{ $c->published }}</strong></article></div><a class="action-link" href="/admin?menu=materi&amp;katalog={{ $c->id }}">Lihat episode</a></section>@empty<p>Belum ada katalog.</p>@endforelse
 @if($catalogs->isNotEmpty())<section class="panel"><h2>Daftar episode</h2><div class="table-scroll"><table><thead><tr><th>EPS</th><th>Judul</th><th>Pilar</th><th>Revisi</th><th>Status</th></tr></thead><tbody>@forelse($episodes as $e)<tr><td>{{ str_pad((string)$e->episode,3,'0',STR_PAD_LEFT) }}</td><td>{{ $e->title }}</td><td>{{ $e->pillar }}</td><td>{{ $e->revision }}</td><td>{{ $e->published_at?'Terbit':'Draft' }}</td></tr>@empty<tr><td colspan="5">Materi Original belum diimpor.</td></tr>@endforelse</tbody></table></div></section>@endif
 @elseif($tab==='lisensi')
