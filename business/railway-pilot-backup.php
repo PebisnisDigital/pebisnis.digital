@@ -6,7 +6,7 @@ require '/var/www/html/vendor/autoload.php';
 $app=require '/var/www/html/bootstrap/app.php';$app->make(\Illuminate\Contracts\Console\Kernel::class)->bootstrap();
 use App\Support\Business\RuntimeGuard;
 use Illuminate\Support\Facades\DB;
-$restore=null;$root=null;$file=null;
+$restore=null;$root=null;$file=null;$failed=false;
 try{
  if(!RuntimeGuard::check('bp_web'))throw new RuntimeException('Invalid environment');
  $host=getenv('DB_HOST');$password=getenv('BP_TEMP_ROOT_PASSWORD');$dir='/backup-v3';
@@ -19,9 +19,9 @@ try{
  function rowsHash(array $rows):string{$h=array_map(fn($r)=>hash('sha256',serialize($r)),$rows);sort($h,SORT_STRING);return hash('sha256',implode('',$h));}
  foreach($names as $name){
   if(!preg_match('/^bp_[a-z0-9_]+$/D',$name))throw new RuntimeException('Table scope');
-  $ddl=$source->query("SHOW CREATE TABLE \`$name\`")->fetch(PDO::FETCH_NUM)[1];
-  if(!str_starts_with($ddl,"CREATE TABLE \`$name\`")||preg_match('/\b(?:pebisnis_business_dev|DEFINER|CREATE TRIGGER|CREATE PROCEDURE)\b/i',$ddl))throw new RuntimeException('DDL scope');
-  $rows=$source->query("SELECT * FROM \`$name\`")->fetchAll(PDO::FETCH_ASSOC);
+  $ddl=$source->query("SHOW CREATE TABLE `$name`")->fetch(PDO::FETCH_NUM)[1];
+  if(!str_starts_with($ddl,"CREATE TABLE `$name`")||preg_match('/\b(?:pebisnis_business_dev|DEFINER|CREATE TRIGGER|CREATE PROCEDURE)\b/i',$ddl))throw new RuntimeException('DDL scope');
+  $rows=$source->query("SELECT * FROM `$name`")->fetchAll(PDO::FETCH_ASSOC);
   $manifest['tables'][$name]=['ddl'=>$ddl,'rows'=>$rows,'hash'=>rowsHash($rows)];
  }
  $source->rollBack();
@@ -43,12 +43,14 @@ try{
  $root=new PDO('mysql:host='.$host.';port=3306;charset=utf8mb4','root',$password,[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_TIMEOUT=>5]);unset($password);putenv('BP_TEMP_ROOT_PASSWORD');
  $marker=$root->query('SELECT instance_hash FROM pebisnis_business_dev.bp_environment WHERE id=1')->fetchColumn();
  if(!hash_equals(hash('sha256',(string)getenv('BUSINESS_INSTANCE_ID')),(string)$marker))throw new RuntimeException('Restore database marker mismatch');
- $restore='bp_restore_'.bin2hex(random_bytes(8));$root->exec("CREATE DATABASE \`$restore\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
- $root->exec("USE \`$restore\`");$root->exec('SET FOREIGN_KEY_CHECKS=0');
- foreach($manifest['tables'] as $name=>$t){$root->exec($t['ddl']);foreach($t['rows'] as $r){$cols=array_keys($r);foreach($cols as $col)if(!preg_match('/^[a-zA-Z0-9_]+$/D',$col))throw new RuntimeException('Column scope');$query="INSERT INTO \`$name\` (\`".implode("\`,\`",$cols)."\`) VALUES (".implode(',',array_fill(0,count($cols),'?')).")";$root->prepare($query)->execute(array_values($r));}}
+ $scratch='bp_restore_'.bin2hex(random_bytes(8));$root->exec("CREATE DATABASE `$scratch` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");$restore=$scratch;
+ $root->exec("USE `$restore`");$root->exec('SET FOREIGN_KEY_CHECKS=0');
+ foreach($manifest['tables'] as $name=>$t){$root->exec($t['ddl']);foreach($t['rows'] as $r){$cols=array_keys($r);foreach($cols as $col)if(!preg_match('/^[a-zA-Z0-9_]+$/D',$col))throw new RuntimeException('Column scope');$query="INSERT INTO `$name` (`".implode("`,`",$cols)."`) VALUES (".implode(',',array_fill(0,count($cols),'?')).")";$root->prepare($query)->execute(array_values($r));}}
  $root->exec('SET FOREIGN_KEY_CHECKS=1');
- foreach($manifest['tables'] as $name=>$t){$rows=$root->query("SELECT * FROM \`$name\`")->fetchAll(PDO::FETCH_ASSOC);if(count($rows)!==count($t['rows'])||!hash_equals($t['hash'],rowsHash($rows)))throw new RuntimeException('Restore content mismatch');}
- $root->exec("DROP DATABASE \`$restore\`");$restore=null;
+ foreach($manifest['tables'] as $name=>$t){$rows=$root->query("SELECT * FROM `$name`")->fetchAll(PDO::FETCH_ASSOC);if(count($rows)!==count($t['rows'])||!hash_equals($t['hash'],rowsHash($rows)))throw new RuntimeException('Restore content mismatch');}
+ $root->exec("DROP DATABASE `$restore`");$restore=null;
  echo 'BP_BACKUP_RESTORE_PASS: AES-256-GCM authenticated archive; 63 tables restored and row hashes verified; scratch removed; bytes '.filesize($file).'; file '.basename($file).'; sha256 '.hash_file('sha256',$file)."; LIVE OFF\n";
-}catch(Throwable $e){echo 'BP_BACKUP_FAILED: '.get_class($e).' line '.$e->getLine()."\n";exit(1);}
-finally{if($restore!==null&&$root&&preg_match('/^bp_restore_[a-f0-9]{16}$/D',$restore)){$root->exec("DROP DATABASE IF EXISTS \`$restore\`");}}
+}catch(Throwable $e){echo 'BP_BACKUP_FAILED: '.get_class($e).' line '.$e->getLine()."\n";$failed=true;}
+finally{if($restore!==null&&$root&&preg_match('/^bp_restore_[a-f0-9]{16}$/D',$restore)){$root->exec("DROP DATABASE IF EXISTS `$restore`");}}
+
+if($failed)exit(1);
