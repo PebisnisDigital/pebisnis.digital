@@ -1,0 +1,20 @@
+name: Business isolated integration
+on:
+  push:
+    branches: [business-platform]
+    paths: ['business/integration/**', '.github/workflows/business-integration.yml']
+permissions:
+  contents: read
+jobs:
+  isolated:
+    if: vars.BP_CI_FREE_CONFIRMED == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Disposable MySQL and HTTP integration
+        run: bash business/integration/run.sh
+
+# Stage 15: first approved isolated integration run, 2026-12-13.

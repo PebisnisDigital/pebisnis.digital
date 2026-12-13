@@ -1,0 +1,16 @@
+<?php
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Str;
+Artisan::command('business:scheduler-tick {business} {--minutes=0} {--fail}',function(){
+ $id=$this->argument('business');$m=$this->option('minutes');
+ if(!is_string($id)||!Str::isUuid($id)||!is_string($m)||!ctype_digit($m)||(int)$m>1440){$this->error('Invalid sandbox input');return 1;}
+ $this->line(json_encode(\App\Support\Business\SandboxScheduler::tick($id,(int)$m,(bool)$this->option('fail')),JSON_THROW_ON_ERROR));return 0;
+})->purpose('Run one explicit synthetic scheduler tick; no Telegram transport');
+// No automatically scheduled tasks, real bot worker or payment commands.
+
+Artisan::command('business:install-schema',function(){
+ \App\Support\Business\RuntimeGuard::install();
+ $path=is_dir('/opt/pebisnis-business/migrations')?'/opt/pebisnis-business/migrations':dirname(base_path()).'/business/migrations';
+ if(!is_dir($path))throw new \RuntimeException('Business migrations unavailable');
+ return $this->call('migrate',['--path'=>[$path],'--realpath'=>true,'--force'=>true]);
+})->purpose('Explicit isolated Business schema installer');

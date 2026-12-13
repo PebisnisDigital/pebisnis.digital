@@ -1,0 +1,33 @@
+<?php
+declare(strict_types=1);
+require __DIR__.'/../laravel/app/Support/Business/Policy.php';
+use App\Support\Business\Policy as P;
+$n=0;$check=static function(bool $ok)use(&$n){if(!$ok)throw new RuntimeException('Assertion '.($n+1));$n++;};
+$a=(object)['id'=>'a','status'=>'ACTIVE'];$b=(object)['id'=>'b','status'=>'ACTIVE'];
+$bot=(object)['business_id'=>'a','status'=>'VERIFIED'];
+$owner=(object)['business_id'=>'a','telegram_user_id'=>123,'role'=>'OWNER','verified_at'=>'2026-12-13','revoked_at'=>null];
+$check(P::owner($bot,$a,$owner,123,123,'private','price'));
+$check(!P::owner($bot,$b,$owner,123,123,'private','price'));
+$check(!P::owner($bot,$a,(object)array_replace((array)$owner,['business_id'=>'b']),123,123,'private','price'));
+$check(!P::owner($bot,$a,$owner,999,999,'private','price'));
+$check(!P::owner($bot,$a,$owner,123,999,'private','price'));
+$check(!P::owner($bot,$a,$owner,123,123,'group','price'));
+$check(!P::owner($bot,$a,(object)array_replace((array)$owner,['verified_at'=>null]),123,123,'private','price'));
+$check(!P::owner($bot,$a,(object)array_replace((array)$owner,['revoked_at'=>'2026-12-13']),123,123,'private','price'));
+$check(!P::owner($bot,$a,$owner,123,123,'private','license'));
+$op=(object)array_replace((array)$owner,['role'=>'OPERATOR']);$check(!P::owner($bot,$a,$op,123,123,'private','cs'));$check(!P::owner($bot,$a,$op,123,123,'private','price'));
+$now=new DateTimeImmutable('2026-12-13T06:00:00Z');$catalog=(object)['id'=>'central','status'=>'PUBLISHED'];$license=(object)['business_id'=>'a','catalog_id'=>'central','status'=>'ACTIVE','starts_at'=>'2026-12-12 00:00:00','expires_at'=>'2026-12-14 00:00:00'];
+$check(P::license($a,$license,$catalog,$now));$check(!P::license($b,$license,$catalog,$now));$check(!P::license($a,$license,(object)['id'=>'central','status'=>'DRAFT'],$now));$check(!P::license($a,$license,$catalog,$now->modify('+2 days')));
+$check(P::price(100000,75000,$now->modify('-1 day'),$now->modify('+1 day'),$now)===75000);
+$check(P::price(100000,75000,$now->modify('-2 days'),$now->modify('-1 day'),$now)===100000);
+$check(P::price(200000,null,null,null,$now)===200000);
+try{P::price(100,101,$now,$now->modify('+1 day'),$now);throw new RuntimeException('Should reject');}catch(InvalidArgumentException){$check(true);}
+$r=P::resume(true,86,100,10,10,true,true,false);$check($r['next_episode']===87&&$r['state']==='READY'&&!$r['needs_private_chat']);
+$r=P::resume(true,null,86,10,10,true,true,false);$check($r['next_episode']===87&&$r['origin']==='VERIFIED_GROUP'&&$r['state']==='READY');
+$r=P::resume(true,null,null,10,10,true,true,false);$check($r['next_episode']===null&&$r['state']==='HOLD');
+$r=P::resume(true,86,null,10,11,true,true,false);$check($r['next_episode']===87&&$r['state']==='HOLD'&&$r['needs_private_chat']);
+$r=P::resume(true,86,null,10,10,false,true,false);$check($r['state']==='HOLD');
+$r=P::resume(true,86,null,10,10,true,true,true);$check($r['state']==='HOLD'&&$r['paid']);
+$r=P::resume(true,365,null,10,10,true,true,false);$check($r['state']==='COMPLETE'&&$r['next_episode']===null);
+$r=P::resume(false,null,null,10,10,true,true,false);$check($r['next_episode']===1&&$r['state']==='READY');
+echo "BUSINESS POLICY PASS: $n checks; no database or network\n";

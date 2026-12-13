@@ -1,0 +1,17 @@
+<?php
+use Illuminate\Foundation\Application;
+use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Route;
+return Application::configure(basePath: dirname(__DIR__))
+ ->withRouting(using: static function():void{
+  // This branch cannot register Original/V2 bot, payment, or admin routes.
+  Route::post('/business/telegram/{bot}',\App\Http\BusinessTelegramWebhook::class)->whereUuid('bot')->middleware('throttle:60,1');
+  Route::middleware('web')->group(base_path('routes/business.php'));
+ },commands:__DIR__.'/../routes/business-console.php')
+ ->withMiddleware(static function(Middleware $middleware):void{
+  $middleware->trustProxies(at:'*',headers:Request::HEADER_X_FORWARDED_PROTO);
+  $middleware->append(\App\Http\SecurityHeaders::class);
+ })
+ ->withExceptions(static function($exceptions):void{$exceptions->dontFlash(['current_password','password','password_confirmation','token','bot_token','magic_token']);})
+ ->create();
