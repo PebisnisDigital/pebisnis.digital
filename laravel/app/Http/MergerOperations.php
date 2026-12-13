@@ -27,7 +27,7 @@ final class MergerOperations{
   }
   if($tab==='kalender'&&$cat!==null){
    $rows=DB::table('bp_episode as e')->where('e.catalog_id',$cat)->whereNotExists(function($q){$q->selectRaw('1')->from('bp_episode as n')->whereColumn('n.catalog_id','e.catalog_id')->whereColumn('n.episode','e.episode')->whereColumn('n.revision','>','e.revision');})->get(['e.episode','e.title','e.pillar','e.revision','e.published_at'])->keyBy('episode');
-   for($i=1;$i<=365;$i++)$data['opCalendar'][]=['number'=>$i,'episode'=>$rows->get($i)];
+   for($i=1;$i<=(int)$catalogs->firstWhere('id',$cat)->expected_episodes;$i++)$data['opCalendar'][]=['number'=>$i,'episode'=>$rows->get($i)];
   }
   if($tab==='riwayat'){
    $q=$scope(DB::table('bp_sb_delivery_log as l')->join('bp_business as b','b.id','=','l.business_id')->join('bp_bot as t',function($j){$j->on('t.business_id','=','l.business_id')->on('t.id','=','l.bot_id');}),'l');

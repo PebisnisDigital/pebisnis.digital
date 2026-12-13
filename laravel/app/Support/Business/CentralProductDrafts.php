@@ -18,7 +18,7 @@ final class CentralProductDrafts{
    if($id!==null){
     $c=DB::table('bp_catalog')->where('id',$id)->lockForUpdate()->first();abort_unless($c,404);
     abort_unless($c->status==='DRAFT'&&$c->source==='ADMIN_DRAFT',409);
-    abort_unless($c->slug===$slug&&$c->expected_episodes===$episodes,422);
+    abort_unless($c->slug===$slug&&(int)$c->expected_episodes===$episodes,422);
     DB::table('bp_catalog')->where('id',$id)->update(['title'=>$title]);return $id;
    }
    abort_if(DB::table('bp_catalog')->where('slug',$slug)->exists(),409);
