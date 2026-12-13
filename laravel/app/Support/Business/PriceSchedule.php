@@ -40,7 +40,7 @@ final class PriceSchedule{
     abort_unless($promo<$normal,422,'Harga promo harus lebih rendah dari harga normal.');
     if(isset($d['days'])){abort_if(isset($d['start'])||isset($d['end']),422);$start=$now->copy();$end=$now->copy()->addDays((int)$d['days']);}
     else{abort_unless(isset($d['start'],$d['end']),422,'Tentukan jadwal promo.');$start=self::parseDate($d['start'],$b->timezone);$end=self::parseDate($d['end'],$b->timezone);}
-    abort_unless($end>$start&&$end>$now&&$end<=$start->modify('+365 days'),422,'Jadwal promo tidak valid atau telah berakhir.');
+    abort_unless($end>$start&&$end>$now&&$end<=(clone $start)->modify('+365 days'),422,'Jadwal promo tidak valid atau telah berakhir.');
    }else abort_if(isset($d['start'])||isset($d['end'])||isset($d['days']),422,'Jadwal memerlukan harga promo.');
    $o=self::offer($biz,$currency);$nonce=bin2hex(random_bytes(16));$key=['business_id'=>$biz,'currency'=>$currency];
    $row=['actor'=>self::actor($actor),'bot_id'=>$bot,'base_offer'=>$o->id??null,'base_revision'=>self::rev($biz,$o),'normal_amount'=>$normal,'promo_amount'=>$promo,'promo_start'=>$start?->format('Y-m-d H:i:s'),'promo_end'=>$end?->format('Y-m-d H:i:s'),'nonce_hash'=>hash('sha256',$nonce),'expires_at'=>$now->copy()->addMinutes(10)];
