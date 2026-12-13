@@ -21,7 +21,7 @@
 @forelse($businessLicenses as $l)<p>{{ $l->title }} · {{ $l->status }} · {{ $l->expires_at }} UTC</p>@empty<p>Belum ada produk.</p>@endforelse
 <h2 class="bp-space">Pemilik</h2>@forelse($owners as $o)<p>{{ $o->telegram_user_id }} · {{ $o->role }} · {{ $o->revoked_at?'Dicabut':($o->verified_at?'Terverifikasi':'Belum verifikasi') }}</p>@empty<p>Belum ada pemilik.</p>@endforelse<h2 class="bp-space">Bot pribadi</h2>
 @forelse($businessBots as $t)
-<div class="panel"><strong>{{ '@'.$t->username }}</strong><p>ID {{ $t->telegram_bot_id }} · {{ $t->connection_state??'REVIEW' }} · {{ $t->status }}</p><p>Terakhir cek: {{ $t->checked_at??'—' }} UTC · Antrean: {{ $t->pending_updates??'—' }}</p>
+<div class="panel"><strong>{{ '@'.$t->username }}</strong><p>ID {{ $t->telegram_bot_id }} · {{ $t->connection_state??'REVIEW' }} · {{ $t->status }}</p><p>Terakhir cek: {{ $t->checked_at??'—' }} UTC · Antrean: {{ $t->pending_updates??'—' }}</p>@if($t->status==='VERIFIED'&&$t->connection_state==='CONNECTED'&&$selected->status==='DRAFT')<p><a class="action-link" href="/admin/mitra/{{ $selected->id }}/bot/{{ $t->id }}/branding">Personalisasi Bot</a></p>@endif
 @if($connectionEnabled&&$selected->status==='DRAFT')
 @if($t->connection_state==='IDENTIFIED')
 <form method="post" action="/admin/bot/connect">@csrf<input type="hidden" name="business_id" value="{{ $selected->id }}"><input type="hidden" name="bot_id" value="{{ $t->id }}"><label class="checkline"><input type="checkbox" name="fresh" value="1" required>Bot baru, tidak dipakai sistem lain</label><button>Hubungkan Webhook</button></form>

@@ -47,3 +47,8 @@ Route::get('/admin/mitra/{id}/user-id',[\App\Http\OwnerCaptureAdmin::class,'page
 Route::post('/admin/mitra/{id}/user-id',[\App\Http\OwnerCaptureAdmin::class,'issue'])->whereUuid('id')->middleware('throttle:5,1');
 Route::post('/admin/mitra/{id}/user-id/{capture}/approve',[\App\Http\OwnerCaptureAdmin::class,'approve'])->whereUuid(['id','capture'])->middleware('throttle:5,1');
 Route::post('/admin/mitra/{id}/user-id/{capture}/revoke',[\App\Http\OwnerCaptureAdmin::class,'revoke'])->whereUuid(['id','capture'])->middleware('throttle:5,1');
+
+Route::get('/admin/mitra/{id}/bot/{bot}/branding',[\App\Http\BrandingAdmin::class,'page'])->whereUuid(['id','bot'])->name('bp.branding');
+Route::post('/admin/mitra/{id}/bot/{bot}/branding',[\App\Http\BrandingAdmin::class,'draft'])->whereUuid(['id','bot'])->middleware('throttle:6,1');
+Route::post('/admin/mitra/{id}/bot/{bot}/branding/confirm',[\App\Http\BrandingAdmin::class,'confirm'])->whereUuid(['id','bot'])->middleware('throttle:6,1');
+Route::get('/admin/mitra/{id}/bot/{bot}/branding/photo',[\App\Http\BrandingAdmin::class,'photo'])->whereUuid(['id','bot']);

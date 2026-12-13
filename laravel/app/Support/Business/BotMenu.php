@@ -6,7 +6,7 @@ final class BotMenu{
  public const OWNER=['dashboard'=>'Dashboard','members'=>'Data Member','sales'=>'Omzet & Profit','acc'=>'ACC Pembayaran','price'=>'Atur Harga','bank'=>'Rekening & QRIS','broadcast'=>'Broadcast','redaksi'=>'Redaksi Pesan','notify'=>'Notifikasi','settings'=>'Pengaturan Bot','license'=>'Lisensi Bisnis','materials'=>'Bank Materi','reportdaily'=>'Laporan Harian','reportweekly'=>'Laporan Mingguan','reportmonthly'=>'Laporan Bulanan','cs'=>'Customer Service','followup'=>'Follow Up'];
  public const CUSTOMER=['daily'=>'Materi Gratis','buy'=>'Beli Materi Lengkap','transfer'=>'Konfirmasi Transfer','access'=>'Akses Materi Saya','progress'=>'Progres Belajar','help'=>'Hubungi Admin'];
  public const OPERATOR=['dashboard','members','materials'];
- public const LOCKED=['sales','acc','bank','broadcast','redaksi','notify','settings','cs','followup','daily','buy','transfer','access','help'];
+ public const LOCKED=['sales','acc','bank','broadcast','redaksi','notify','cs','followup','daily','buy','transfer','access','help'];
  public static function input(array $u,int $botId):?array{
   $id=$u['update_id']??null;if(!is_int($id)||$id<0)return null;
   $cb=$u['callback_query']??null;$m=$u['message']??null;

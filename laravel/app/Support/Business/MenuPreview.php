@@ -27,11 +27,12 @@ final class MenuPreview{
  }
  public static function keyboard(string $role,string $menu):array{
   $keyboard=BotMenu::keyboard($role,$menu);
-  if($menu==='home')foreach($keyboard['inline_keyboard'] as &$row)foreach($row as &$button){$k=substr($button['callback_data'],5);if(($k==='price'&&config('business.price_preview')!==true)||($k==='license'&&!LicenseSandbox::enabled())||(in_array($k,['reportdaily','reportweekly','reportmonthly'],true)&&!SandboxReports::enabled()))$button['text']='🔒 '.$button['text'];}unset($row,$button);
+  if($menu==='home')foreach($keyboard['inline_keyboard'] as &$row)foreach($row as &$button){$k=substr($button['callback_data'],5);if(($k==='settings'&&!Branding::ready())||($k==='price'&&config('business.price_preview')!==true)||($k==='license'&&!LicenseSandbox::enabled())||(in_array($k,['reportdaily','reportweekly','reportmonthly'],true)&&!SandboxReports::enabled()))$button['text']='🔒 '.$button['text'];}unset($row,$button);
   return $keyboard;
  }
  private static function text(object $business,object $bot,int $actor,string $role,string $menu):string{
-  $prefix="PREVIEW — PENGIRIMAN OFF\n".$business->name."\n\n";
+  $branding=Branding::current($business->id,$bot->id);
+  $prefix="PREVIEW — PENGIRIMAN OFF\n".($branding['business_name']??$business->name)."\n\n";
   if($role!=='CUSTOMER'){
    if($menu==='home')return $prefix.($role==='OWNER'?'MENU OWNER':'MENU OPERATOR')."\nPilih menu bisnis. 🔒 berarti belum aktif. Data dan perubahan uji tidak berlaku untuk penjualan nyata.";
    if($menu==='license'){
@@ -70,9 +71,9 @@ final class MenuPreview{
     $p=DB::table('bp_partner_profile')->where('business_id',$business->id)->first(['bank_name','bank_account_encrypted','qris_key_encrypted']);
     return $prefix.'🔒 Pembayaran belum aktif. Rekening: '.(!empty($p->bank_account_encrypted)?'konfigurasi tersimpan':'belum diisi').'. BuatQRIS: '.(!empty($p->qris_key_encrypted)?'konfigurasi tersimpan, belum diverifikasi':'belum diisi').'. Nomor rekening dan kredensial tidak ditampilkan.';
    }
-   return $prefix.match($menu){'acc'=>'🔒 ACC pembayaran belum aktif. Tidak ada transaksi nyata.','broadcast'=>'🔒 Broadcast belum aktif. Tidak ada pesan dikirim.','redaksi'=>'🔒 Pengaturan redaksi belum tersedia.','notify'=>'🔒 Pengaturan notifikasi belum tersedia.','settings'=>'🔒 Personalisasi bot belum aktif. Zona waktu '.$business->timezone.'. Bisnis '.$business->status.'.','cs'=>'🔒 Balasan Customer Service belum aktif.','followup'=>'🔒 Follow Up otomatis belum aktif.',default=>'🔒 Menu belum tersedia.'};
+   return $prefix.match($menu){'acc'=>'🔒 ACC pembayaran belum aktif. Tidak ada transaksi nyata.','broadcast'=>'🔒 Broadcast belum aktif. Tidak ada pesan dikirim.','redaksi'=>'🔒 Pengaturan redaksi belum tersedia.','notify'=>'🔒 Pengaturan notifikasi belum tersedia.','settings'=>'Personalisasi lokal (Telegram belum diubah). Gunakan /branding nama, /branding deskripsi, /branding singkat, /branding bisnis, /branding sambutan diikuti teks. Kirim foto dengan caption /branding foto. Konfirmasi draft diperlukan.','cs'=>'🔒 Balasan Customer Service belum aktif.','followup'=>'🔒 Follow Up otomatis belum aktif.',default=>'🔒 Menu belum tersedia.'};
   }
-  if($menu==='home')return $prefix.'Selamat datang! Materi Pebisnis Digital 365 episode. Pilih menu belajar. 🔒 berarti belum aktif.';
+  if($menu==='home')return $prefix.($branding['welcome']??'Selamat datang! Materi Pebisnis Digital 365 episode.').' Pilih menu belajar. 🔒 berarti belum aktif.';
   if($menu==='help')return $prefix.'🔒 Hubungi Admin — balasan chat belum aktif.';
   if($menu==='buy')return $prefix.'🔒 Pembelian materi lengkap 365 episode belum aktif. Tidak ada pembayaran yang diminta.';
   if($menu==='transfer')return $prefix.'🔒 Konfirmasi transfer belum aktif. Jangan mengirim bukti transfer atau uang.';
