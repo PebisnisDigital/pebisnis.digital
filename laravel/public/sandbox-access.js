@@ -1,2 +1,6 @@
 'use strict';
-const token=location.hash.slice(1);if(/^[a-f0-9]{64}$/.test(token)){document.getElementById('magic-token').value=token;history.replaceState(null,'',location.pathname);}
+const fragment=location.hash.slice(1);
+const token=/^[a-f0-9]{64}$/.test(fragment)?fragment:new URLSearchParams(fragment).get('token');
+const input=document.getElementById('magic-token');
+if(fragment)history.replaceState(null,'',location.pathname+location.search);
+if(input&&typeof token==='string'&&/^[a-f0-9]{64}$/.test(token))input.value=token;

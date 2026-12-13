@@ -6,7 +6,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 final class BusinessAdmin{
- public const MENUS=['dashboard'=>'Dashboard','saya'=>'Bisnis Saya','mitra'=>'Mitra Bisnis','tambah'=>'Tambah Bisnis','materi'=>'Bank Materi Pusat','lisensi'=>'Paket & Lisensi','bot'=>'Bot Telegram','statistik'=>'Statistik Global','pendapatan'=>'Pendapatan Platform','pembayaran'=>'Pembayaran Uji','cs'=>'Customer Service','scheduler'=>'Scheduler Uji','monitor'=>'Monitoring Sistem','pengaturan'=>'Pengaturan'];
+ public const MENUS=['dashboard'=>'Dashboard','saya'=>'Bisnis Saya','mitra'=>'Mitra Bisnis','tambah'=>'Tambah Bisnis','materi'=>'Bank Materi Pusat','lisensi'=>'Paket & Lisensi','bot'=>'Bot Telegram','statistik'=>'Statistik Global','pendapatan'=>'Pendapatan Platform','pembayaran'=>'Pembayaran Uji','cs'=>'Customer Service','scheduler'=>'Scheduler Uji','monitor'=>'Monitoring Sistem','pengaturan'=>'Pengaturan','member'=>'Data Member','transaksi'=>'Transaksi Uji','kalender'=>'Kalender Konten','riwayat'=>'Riwayat Kirim Uji','broadcast'=>'Preview Broadcast','followup'=>'Preview Follow Up'];
  public static function ready():bool{
   if(getenv('BUSINESS_ADMIN_ENABLED')!=='1'||!\App\Support\Business\RuntimeGuard::check('bp_web'))return false;
   try{
@@ -125,6 +125,7 @@ final class BusinessAdmin{
    $data['licenseReminders']=DB::table('bp_sb_license_reminder as r')->join('bp_business as b','b.id','=','r.business_id')->orderByDesc('r.virtual_at')->limit(50)->get(['r.*','b.name']);
    $data['licenseTotal']=DB::table('bp_sb_license_order')->where('status','PAID')->sum('amount');
   }
+  if(in_array($tab,MergerOperations::MENUS,true))$data+=MergerOperations::data($r,$tab);
   return view('business.admin',$data);
  }
  public function create(Request $r){

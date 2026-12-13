@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-test "$(git branch --show-current)" = business-platform || { echo "Use branch business-platform"; exit 1; }
+test "$(git branch --show-current)" = v3 || { echo "Use branch v3"; exit 1; }
 command -v docker >/dev/null || { echo "Docker required; no integration tests executed"; exit 1; }
 docker info >/dev/null
 umask 077

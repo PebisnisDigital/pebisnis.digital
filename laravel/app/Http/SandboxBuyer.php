@@ -7,11 +7,16 @@ use Illuminate\Support\Facades\DB;
 use App\Support\Business\CatalogBundle;
 final class SandboxBuyer{
  public function enter(){abort_unless(SandboxPayments::enabled(),404);return view('business.sandbox-access',['library'=>null]);}
+ public function access(Request $r){
+  abort_unless(SandboxPayments::enabled(),404);
+  if(is_array($r->session()->get('bp_sandbox_access')))return $this->library($r);
+  return view('business.original-access');
+ }
  public function redeem(Request $r){
   abort_unless(SandboxPayments::enabled(),404);
   $token=$r->input('magic_token');abort_unless(is_string($token)&&strlen($token)===64,422);
   $grant=SandboxPayments::redeem($token);abort_unless($grant,403,'Link uji tidak valid atau sudah digunakan.');
-  $r->session()->regenerate();$r->session()->put('bp_sandbox_access',$grant);return redirect('/sandbox/library');
+  $r->session()->regenerate();$r->session()->put('bp_sandbox_access',$grant);return redirect($r->routeIs('bp.original.redeem')?'/akses':'/sandbox/library');
  }
  public function library(Request $r){
   $grant=$r->session()->get('bp_sandbox_access');abort_unless(is_array($grant),403);
@@ -22,7 +27,7 @@ final class SandboxBuyer{
   if(!empty($filters['q'])){$term=$filters['q'];$query->where(function($q)use($term){$q->where('e.title','like','%'.$term.'%');if(ctype_digit($term))$q->orWhere('e.episode',(int)$term);});}
   $episodes=$query->orderBy('e.episode')->paginate(24,['e.episode','e.title','e.pillar','e.revision'])->appends($r->only(['pillar','q']));
   $selected=null;if(!empty($filters['eps']))$selected=self::episodes($grant['catalog_id'])->where('e.episode',$filters['eps'])->first(['e.episode','e.title','e.pillar','e.parts']);
-  return view('business.catalog-preview',compact('library','episodes','selected','filters'));
+  return view($r->routeIs('bp.original.access')?'business.original-feed':'business.catalog-preview',compact('library','episodes','selected','filters'));
  }
 
  private static function previewAllowed(Request $r):bool{

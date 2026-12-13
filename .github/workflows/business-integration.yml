@@ -1,8 +1,6 @@
 name: Business isolated integration
 on:
-  push:
-    branches: [business-platform]
-    paths: ['business/integration/**', '.github/workflows/business-integration.yml']
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:

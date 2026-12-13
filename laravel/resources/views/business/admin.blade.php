@@ -2,7 +2,7 @@
 <html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{ $menus[$tab] }} | PEBISNIS.DIGITAL</title><link rel="stylesheet" href="/admin.css"><link rel="stylesheet" href="/business.css"></head>
 <body class="admin-shell bp-shell"><a class="skip" href="#main">Ke konten</a>
 <aside class="sidebar"><div class="brand">PEBISNIS<span>.DIGITAL</span></div><p class="tag">BUSINESS PLATFORM</p><nav class="menu-nav" aria-label="Admin pusat">
-@foreach(['BISNIS'=>['dashboard','saya','mitra','tambah'],'KATALOG'=>['materi','lisensi'],'OPERASIONAL'=>['bot','statistik','pendapatan','pembayaran','cs'],'SISTEM'=>['scheduler','monitor','pengaturan']] as $group=>$keys)
+@foreach(['BISNIS'=>['dashboard','saya','mitra','tambah'],'KATALOG'=>['materi','lisensi'],'OPERASIONAL'=>['bot','member','transaksi','statistik','pendapatan','pembayaran','cs'],'MARKETING'=>['kalender','broadcast','followup','riwayat'],'SISTEM'=>['scheduler','monitor','pengaturan']] as $group=>$keys)
 <div class="nav-group"><div class="nav-label">{{ $group }}</div>@foreach($keys as $key)<a href="/admin?menu={{ $key }}" @if($tab===$key) aria-current="page" @endif>{{ $menus[$key] }}</a>@endforeach</div>@endforeach
 </nav><div class="sidebar-footer"><span class="status-pill">DEVELOPMENT · SEND OFF</span></div></aside>
 <main class="workspace" id="main"><header class="topbar"><span class="role">SUPERADMIN</span><div class="account">{{ $email }}<form method="post" action="/logout">@csrf<button class="secondary-button">Keluar</button></form></div></header>
@@ -70,6 +70,8 @@
 @include('business.scheduler-sandbox')
 @elseif($tab==='monitor')
 <section class="panel"><h2>Aktivitas sistem</h2><p>Worker Telegram dan pembayaran: OFF.</p><div class="table-scroll"><table><thead><tr><th>Bisnis</th><th>Aktivitas</th><th>Waktu (UTC)</th></tr></thead><tbody>@forelse($audits as $a)<tr><td>{{ $a->name }}</td><td>{{ $a->action }}</td><td>{{ $a->created_at }}</td></tr>@empty<tr><td colspan="3">Belum ada aktivitas.</td></tr>@endforelse</tbody></table></div></section>
+@elseif(in_array($tab,\App\Http\MergerOperations::MENUS,true))
+@include('business.merger-operations')
 @elseif($tab==='pengaturan')
 <section class="panel"><h2>Konfigurasi platform</h2><dl class="settings-grid"><div><dt>Mode</dt><dd>Business development</dd></div><div><dt>Pengiriman</dt><dd>Terkunci</dd></div><div><dt>Pembayaran</dt><dd>Terkunci</dd></div><div><dt>Database</dt><dd>Business Platform</dd></div></dl></section>
 @else

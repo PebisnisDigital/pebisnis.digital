@@ -30,3 +30,7 @@ Route::post('/admin/sandbox/license/plan',[BusinessAdmin::class,'licensePlan'])-
 Route::post('/admin/sandbox/license/checkout',[BusinessAdmin::class,'licenseCheckout'])->middleware('throttle:10,1');
 Route::post('/admin/sandbox/license/settle',[BusinessAdmin::class,'licenseSettle'])->middleware('throttle:10,1');
 Route::post('/admin/sandbox/license/suspend',[BusinessAdmin::class,'licenseSuspend'])->middleware('throttle:10,1');
+
+Route::get('/akses',[\App\Http\SandboxBuyer::class,'access'])->name('bp.original.access');
+Route::post('/akses',[\App\Http\SandboxBuyer::class,'redeem'])->middleware('throttle:10,1')->name('bp.original.redeem');
+Route::post('/admin/marketing/preview',[\App\Http\MergerOperations::class,'preview'])->middleware('throttle:10,1');
