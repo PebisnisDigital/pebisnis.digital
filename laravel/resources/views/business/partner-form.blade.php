@@ -25,9 +25,9 @@
 <label>Nomor rekening<input type="password" name="bank_account" inputmode="numeric" maxlength="34" autocomplete="new-password" placeholder="{{ $secretFlags['bank_account']?'Tersimpan — kosongkan agar tetap':'Belum diisi' }}"></label>
 </div>
 <h3>BuatQRIS — konfigurasi draft</h3><div class="edit-grid">
-<label>Identitas merchant<input name="qris_merchant" maxlength="160" value="{{ old('qris_merchant',$partnerValues['qris_merchant']) }}"></label>
-<label>API Key<input type="password" name="qris_api_key" maxlength="2048" autocomplete="new-password" placeholder="{{ $secretFlags['qris_api_key']?'Tersimpan — kosongkan agar tetap':'Belum diisi' }}"></label>
-<label>Webhook secret<input type="password" name="qris_webhook_secret" maxlength="2048" autocomplete="new-password" placeholder="{{ $secretFlags['qris_webhook_secret']?'Tersimpan — kosongkan agar tetap':'Belum diisi' }}"></label>
+<label>Account ID BuatQRIS<input name="qris_merchant" maxlength="160" value="{{ old('qris_merchant',$partnerValues['qris_merchant']) }}"></label>
+<label>Secret Token<input type="password" name="qris_api_key" maxlength="2048" autocomplete="new-password" placeholder="{{ $secretFlags['qris_api_key']?'Tersimpan — kosongkan agar tetap':'Belum diisi' }}"></label>
+<label>Signing Secret<input type="password" name="qris_webhook_secret" maxlength="2048" autocomplete="new-password" placeholder="{{ $secretFlags['qris_webhook_secret']?'Tersimpan — kosongkan agar tetap':'Belum diisi' }}"></label>
 </div><p>Belum diverifikasi ke provider. Tidak dapat memproses pembayaran.</p>
 <h3>Harga dan lisensi</h3><div class="edit-grid">
 <div><strong>Produk pusat</strong><p>Pebisnis Digital · 365 Episode (tetap)</p></div>

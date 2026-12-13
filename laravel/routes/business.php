@@ -73,3 +73,11 @@ Route::post('/uji/review/{id}',[\App\Http\ManualPaymentPublic::class,'reviewRede
 Route::get('/uji/review/{id}/detail',[\App\Http\ManualPaymentPublic::class,'review'])->whereUuid('id');
 Route::get('/uji/review/{id}/image',[\App\Http\ManualPaymentPublic::class,'image'])->whereUuid('id')->middleware('throttle:30,1');
 Route::post('/uji/review/{id}/decide',[\App\Http\ManualPaymentPublic::class,'decide'])->whereUuid('id')->middleware('throttle:6,1');
+
+Route::get('/admin/mitra/{id}/qris',[\App\Http\BuatQrisAdmin::class,'page'])->whereUuid('id');
+Route::post('/admin/mitra/{id}/qris',[\App\Http\BuatQrisAdmin::class,'issue'])->whereUuid('id')->middleware('throttle:6,1');
+Route::post('/admin/mitra/{id}/qris/{invoice}/simulate',[\App\Http\BuatQrisAdmin::class,'simulate'])->whereUuid(['id','invoice'])->middleware('throttle:6,1');
+Route::get('/uji/qris/{id}',[\App\Http\BuatQrisPublic::class,'enter'])->whereUuid('id')->name('bp.qris.enter');
+Route::post('/uji/qris/{id}',[\App\Http\BuatQrisPublic::class,'redeem'])->whereUuid('id')->middleware('throttle:8,1');
+Route::get('/uji/qris/{id}/detail',[\App\Http\BuatQrisPublic::class,'detail'])->whereUuid('id');
+Route::get('/uji/qris/{id}/image',[\App\Http\BuatQrisPublic::class,'image'])->whereUuid('id')->middleware('throttle:30,1');

@@ -7,6 +7,7 @@ return Application::configure(basePath: dirname(__DIR__))
  ->withRouting(using: static function():void{
   // This branch cannot register Original/V2 bot, payment, or admin routes.
   Route::post('/business/telegram/{bot}',\App\Http\BusinessTelegramWebhook::class)->whereUuid('bot')->middleware('throttle:60,1');
+  Route::post('/business/qris/mock/{biz}',[\App\Http\BuatQrisPublic::class,'webhook'])->whereUuid('biz')->middleware('throttle:30,1');
   Route::middleware('web')->group(base_path('routes/business.php'));
  },commands:__DIR__.'/../routes/business-console.php')
  ->withMiddleware(static function(Middleware $middleware):void{

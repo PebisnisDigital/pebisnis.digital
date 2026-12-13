@@ -1,6 +1,6 @@
 FROM php:8.4-apache
 COPY --from=composer:2 /usr/bin/composer /usr/local/bin/composer
-RUN apt-get update && apt-get install -y --no-install-recommends libonig-dev libzip-dev libpng-dev libjpeg62-turbo-dev libwebp-dev unzip mariadb-client && docker-php-ext-configure gd --with-jpeg --with-webp && docker-php-ext-install -j2 pdo_mysql mbstring zip gd && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends libonig-dev libzip-dev libpng-dev libjpeg62-turbo-dev libwebp-dev unzip mariadb-client qrencode && docker-php-ext-configure gd --with-jpeg --with-webp && docker-php-ext-install -j2 pdo_mysql mbstring zip gd && rm -rf /var/lib/apt/lists/*
 RUN printf 'upload_max_filesize=5M\npost_max_size=8M\n' > /usr/local/etc/php/conf.d/v2-uploads.ini
 WORKDIR /var/www/html
 COPY laravel/ ./
