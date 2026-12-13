@@ -24,6 +24,14 @@ final class PilotApp{
    try{$rows=CatalogBundle::validate(json_decode($raw,true,32,JSON_THROW_ON_ERROR));}catch(\Throwable){abort(422,'Manifest 365 episode tidak valid.');}
    $expected=[];foreach($rows as $r){$key=$r['media_sha256'];$expected[$key]=true;if(is_file($temp.'/'.$key))continue;$data=$z->getFromName('media/'.$key);abort_unless(is_string($data)&&strlen($data)===$r['media_bytes'],422,'Media tidak lengkap.');file_put_contents($temp.'/'.$key,$data,LOCK_EX);unset($data);try{CatalogBundle::image($temp.'/'.$key,$key,$r['media_bytes']);}catch(\Throwable){abort(422,'Hash atau format gambar tidak sesuai.');}}
    foreach(array_keys($entries) as $n)if(preg_match('~^media/([a-f0-9]{64})$~D',$n,$m))abort_unless(isset($expected[$m[1]]),422,'Gambar ekstra tidak sah.');
+   return self::publishVerified($rows,$sha,$temp);
+  }catch(\Throwable $x){foreach($installed as $p)@unlink($p);throw $x;}
+  finally{$z->close();foreach(glob($temp.'/*')?:[] as $p)@unlink($p);@rmdir($temp);}
+ }
+ public static function publishVerified(array $rows,string $sha,string $temp):int{
+  self::guard();abort_unless(count($rows)===365&&CatalogBundle::sha($sha)&&str_starts_with($temp,self::ROOT.'/media/.'),409);
+  $installed=[];
+  try{
    return DB::transaction(function()use($rows,$sha,$temp,&$installed){
     $cat=DB::table('bp_catalog')->where(['id'=>SingleProduct::ID,'status'=>'DRAFT'])->lockForUpdate()->first();abort_unless($cat&&self::inventory()['episodes']===0&&DB::table('bp_episode')->count()===0,409,'Katalog tidak kosong.');
     foreach($rows as $r){$k=$r['media_sha256'];$dest=self::ROOT.'/media/'.$k;if(!file_exists($dest)){if(!rename($temp.'/'.$k,$dest))throw new \RuntimeException('Media install failed');chmod($dest,0600);$installed[]=$dest;}CatalogBundle::image($dest,$k,$r['media_bytes']);
@@ -34,8 +42,7 @@ final class PilotApp{
     }
     DB::table('bp_catalog')->where('id',SingleProduct::ID)->update(['status'=>'PUBLISHED']);self::audit('PILOT_ORIGINAL_IMPORTED',['episodes'=>365,'manifest_sha256'=>$sha]);return 365;
    });
-  }catch(\Throwable $x){foreach($installed as $p)@unlink($p);throw $x;}
-  finally{$z->close();foreach(glob($temp.'/*')?:[] as $p)@unlink($p);@rmdir($temp);}
+  }catch(\Throwable $x){foreach($installed as $dest){$back=$temp.'/'.basename($dest);if(!is_file($back))@rename($dest,$back);}throw $x;}
  }
  public static function botToken(object $b):string{$x=json_decode(Crypt::decryptString($b->token_encrypted),true,8,JSON_THROW_ON_ERROR);abort_unless($x['business']===$b->business_id&&$x['bot']===$b->id&&BotConnectionPolicy::tokenId($x['token'])===(string)$b->telegram_bot_id,409);return $x['token'];}
  public static function origin():string{$o='https://'.(string)getenv('RAILWAY_PUBLIC_DOMAIN');abort_unless(preg_match('~^https://[a-z0-9-]+\.up\.railway\.app$~D',$o)&&!in_array($o,['https://pebisnis-v3-web-staging.up.railway.app','https://pebisnis-v2-web-staging.up.railway.app'],true),503);return $o;}

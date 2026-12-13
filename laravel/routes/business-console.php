@@ -40,5 +40,5 @@ Artisan::command('business:pilot-worker',function(){
  if(getenv('BP_PILOT_WORKER')!=='1'||!\App\Support\Business\PilotApp::ready())return 1;
  $fp=fopen('/pilot-private/cache/worker.lock','c');if(!$fp)return 1;
  if(!flock($fp,LOCK_EX|LOCK_NB)){fclose($fp);return 0;}
- try{$this->line('BP_PILOT_WORKER '.json_encode(\App\Support\Business\PilotApp::tick(),JSON_THROW_ON_ERROR));return 0;}catch(\Throwable){$this->error('BP_PILOT_WORKER_FAIL');return 1;}finally{flock($fp,LOCK_UN);fclose($fp);}
+ try{$import=\App\Support\Business\PilotS3Import::tick();$this->line('BP_SOURCE_IMPORT '.json_encode($import,JSON_THROW_ON_ERROR));$this->line('BP_PILOT_WORKER '.json_encode(\App\Support\Business\PilotApp::tick(),JSON_THROW_ON_ERROR));return 0;}catch(\Throwable){$this->error('BP_PILOT_WORKER_FAIL');return 1;}finally{flock($fp,LOCK_UN);fclose($fp);}
 });

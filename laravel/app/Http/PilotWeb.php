@@ -12,7 +12,7 @@ final class PilotWeb{
  private static function setupReady():bool{$code=(string)getenv('BP_PILOT_SETUP_CODE');$until=strtotime((string)getenv('BP_PILOT_SETUP_EXPIRES'));return strlen($code)>=32&&strlen($code)<=128&&$until!==false&&$until>time()&&$until<=time()+86400;}
  public function page(Request $r){
   $a=self::row();if(!self::authed($r))return view('business.pilot-login',['activated'=>$a->activated_at!==null,'setup'=>self::setupReady(),'email'=>self::email()]);
-  $c=P::control();return view('business.pilot-web',['inventory'=>P::inventory(),'control'=>$c,'bot'=>P::bot($c),'deliveries'=>DB::table('bp_pilot_delivery')->orderBy('episode')->orderBy('part')->limit(50)->get(),'sendEnabled'=>getenv('BP_PILOT_SEND_FREE')==='1','invite'=>$r->session()->pull('pilot_invite')]);
+  $c=P::control();return view('business.pilot-web',['inventory'=>P::inventory(),'control'=>$c,'bot'=>P::bot($c),'deliveries'=>DB::table('bp_pilot_delivery')->orderBy('episode')->orderBy('part')->limit(50)->get(),'sourceImport'=>\App\Support\Business\PilotS3Import::status(),'sendEnabled'=>getenv('BP_PILOT_SEND_FREE')==='1','invite'=>$r->session()->pull('pilot_invite')]);
  }
  public function activate(Request $r){
   P::guard();abort_unless(self::setupReady(),403,'Kode aktivasi belum diatur atau kedaluwarsa.');
@@ -29,7 +29,8 @@ final class PilotWeb{
   RateLimiter::clear('pilot-login');$r->session()->regenerate();$r->session()->put('pilot_admin',hash_hmac('sha256',$a->email,$a->password_hash));return redirect('/admin');
  }
  public function logout(Request $r){self::guard($r);$r->session()->invalidate();$r->session()->regenerateToken();return redirect('/admin');}
- public function import(Request $r){self::guard($r);$r->validate(['bundle'=>'required|file|max:112640','confirm'=>'accepted']);P::import($r->file('bundle')->getRealPath());return redirect('/admin')->with('notice','365 episode dan media berhasil diverifikasi dan dipublikasikan untuk pilot.');}
+ public function import(Request $r){self::guard($r);abort_if(in_array(\App\Support\Business\PilotS3Import::status()['state'],['QUEUED','FAILED'],true),409,'Impor S3 sedang tersedia.');$r->validate(['bundle'=>'required|file|max:112640','confirm'=>'accepted']);P::import($r->file('bundle')->getRealPath());return redirect('/admin')->with('notice','365 episode dan media berhasil diverifikasi dan dipublikasikan untuk pilot.');}
+ public function sourceImport(Request $r){self::guard($r);$r->validate(['metadata'=>'required|file|max:4096','confirm'=>'accepted']);\App\Support\Business\PilotS3Import::start($r->file('metadata')->getRealPath());return redirect('/admin')->with('notice','Impor S3 dijadwalkan. Pantau status pada halaman ini.');}
  public function connect(Request $r){self::guard($r);$d=$r->validate(['bot_token'=>'required|string|max:128','bot_id'=>'required|string|regex:/^[1-9][0-9]{5,15}$/D','confirm'=>'accepted']);P::connect($d['bot_token'],$d['bot_id']);return redirect('/admin')->with('notice','Bot baru terhubung.');}
  public function invite(Request $r){self::guard($r);$d=$r->validate(['recipient'=>'required|string|regex:/^[1-9][0-9]{0,15}$/D','confirm'=>'accepted']);return redirect('/admin')->with('pilot_invite',P::invite((int)$d['recipient']));}
  public function schedule(Request $r){self::guard($r);$d=$r->validate(['enabled'=>'required|in:0,1','hour'=>'required|integer|min:0|max:23','confirm'=>'accepted']);P::enable((string)$d['enabled']==='1',(int)$d['hour']);return redirect('/admin');}

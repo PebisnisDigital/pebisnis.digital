@@ -14,6 +14,7 @@ return Application::configure(basePath: dirname(__DIR__))
     Route::post('/activate',[\App\Http\PilotWeb::class,'activate'])->middleware('throttle:5,1');
     Route::post('/login',[\App\Http\PilotWeb::class,'login'])->middleware('throttle:5,1');
     Route::post('/logout',[\App\Http\PilotWeb::class,'logout']);
+    Route::post('/pilot/source-import',[\App\Http\PilotWeb::class,'sourceImport'])->middleware('throttle:4,1');
     foreach(['import','bot','invite','schedule'] as $name)Route::post('/pilot/'.$name,[\App\Http\PilotWeb::class,$name==='bot'?'connect':$name])->middleware('throttle:4,1');
    });return;
   }
