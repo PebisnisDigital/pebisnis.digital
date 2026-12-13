@@ -99,7 +99,7 @@ final class ManualPayment{
   DB::transaction(function()use($biz,$bot,$uid,$id,$decision,$grant){
    self::scope($biz,$bot,$uid);if($uid!==null){abort_unless(($grant['business']??null)===$biz&&($grant['bot']??null)===$bot&&($grant['uid']??null)===$uid,403);self::reviewGrant($grant,$id);}
    $r=DB::table('bp_manual_invoice')->where(['business_id'=>$biz,'id'=>$id])->lockForUpdate()->first();abort_unless($r&&$r->status==='PENDING'&&$r->proof_encrypted,409,'Invoice bukan pending review.');
-   DB::table('bp_manual_invoice')->where(['business_id'=>$biz,'id'=>$id])->update(['status'=>$decision,'review_actor'=>self::actor($uid),'reviewed_at'=>now('UTC'),'access_state'=>$decision==='APPROVED'?'AWAITING_STAGE15':'LOCKED']);self::audit($biz,$uid,'MANUAL_'.$decision,['invoice_id'=>$id]);
+   DB::table('bp_manual_invoice')->where(['business_id'=>$biz,'id'=>$id])->update(['status'=>$decision,'review_actor'=>self::actor($uid),'reviewed_at'=>now('UTC'),'access_state'=>$decision==='APPROVED'?'AWAITING_STAGE15':'LOCKED']);self::audit($biz,$uid,'MANUAL_'.$decision,['invoice_id'=>$id]);if($decision==='APPROVED')BuyerAccess::settled($biz,'MANUAL',$id);
   });
  }
  public static function image(object $r):string{

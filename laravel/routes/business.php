@@ -81,3 +81,7 @@ Route::get('/uji/qris/{id}',[\App\Http\BuatQrisPublic::class,'enter'])->whereUui
 Route::post('/uji/qris/{id}',[\App\Http\BuatQrisPublic::class,'redeem'])->whereUuid('id')->middleware('throttle:8,1');
 Route::get('/uji/qris/{id}/detail',[\App\Http\BuatQrisPublic::class,'detail'])->whereUuid('id');
 Route::get('/uji/qris/{id}/image',[\App\Http\BuatQrisPublic::class,'image'])->whereUuid('id')->middleware('throttle:30,1');
+
+Route::get('/admin/mitra/{id}/akses-pembeli',[\App\Http\BuyerAccessAdmin::class,'page'])->whereUuid('id');
+Route::post('/admin/mitra/{id}/akses-pembeli/{grant}/issue',[\App\Http\BuyerAccessAdmin::class,'issue'])->whereUuid(['id','grant'])->middleware('throttle:6,1');
+Route::post('/admin/mitra/{id}/akses-pembeli/{grant}/revoke',[\App\Http\BuyerAccessAdmin::class,'revoke'])->whereUuid(['id','grant'])->middleware('throttle:6,1');

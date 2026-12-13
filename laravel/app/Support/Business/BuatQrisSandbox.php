@@ -83,7 +83,7 @@ final class BuatQrisSandbox{
    abort_unless($r->status==='PENDING',409,'Status final tidak dapat ditimpa.');
    $fields=['status'=>$target,'access_state'=>$target==='PAID'?'AWAITING_STAGE15':'LOCKED'];
    if(in_array($target,['PAID','REVIEW'],true))$fields+=['credit_amount'=>$d['credit_amount'],'admin_fee'=>$d['admin_fee'],'paid_at'=>$paid->setTimezone('UTC')->format('Y-m-d H:i:s.u')];
-   DB::table('bp_qris_invoice')->where(['business_id'=>$biz,'id'=>$r->id])->update($fields);self::audit($biz,'QRIS_MOCK_'.$target,null,['invoice_id'=>$r->id]);return $target;
+   DB::table('bp_qris_invoice')->where(['business_id'=>$biz,'id'=>$r->id])->update($fields);self::audit($biz,'QRIS_MOCK_'.$target,null,['invoice_id'=>$r->id]);if($target==='PAID')BuyerAccess::settled($biz,'QRIS',$r->id);return $target;
   });
  }
  // Only Superadmin controller may invoke this fixture mutation; never a public pay endpoint.
