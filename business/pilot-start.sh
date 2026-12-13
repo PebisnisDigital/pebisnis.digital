@@ -14,6 +14,10 @@ export PORT=80
 # Only the pilot service accepts a private manifest zip; sandbox limits unchanged.
 printf 'upload_max_filesize=110M\npost_max_size=115M\nmemory_limit=256M\nmax_execution_time=240\n' > /usr/local/etc/php/conf.d/pilot-uploads.ini
 php /var/www/html/artisan business:pilot-check
+# PHP Apache requires prefork; enforce a single MPM before starting the worker.
+a2dismod mpm_event mpm_worker >/dev/null 2>&1 || true
+a2enmod mpm_prefork >/dev/null 2>&1
+apache2ctl configtest
 # One worker, a private on-disk lock prevents overlap; a dry-run unless explicitly enabled.
 (while true; do su -s /bin/sh www-data -c 'php /var/www/html/artisan business:pilot-worker' || true; sleep 60; done) &
 exec apache2-foreground
