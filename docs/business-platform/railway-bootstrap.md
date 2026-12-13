@@ -1,0 +1,2 @@
+# Railway isolated bootstrap
+One-time installer service only, using fresh MySQL database pebisnis_business_dev; root never configured on web service. Requires empty schema, fresh roles, explicit LIVE OFF and private Railway hostname. Creates marker, 11 migrations, restricted web grants, then removes temporary migrator. Do not retry on partial schema, do not attach Original DB. Delete installer after confirmed success. No real data or bot credentials.
