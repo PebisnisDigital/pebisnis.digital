@@ -4,7 +4,7 @@ use Illuminate\Support\Facades\DB;
 return new class extends Migration{
  public function up():void{
   \App\Support\Business\RuntimeGuard::install();
-  if(PHP_SAPI!=='cli'||!app()->environment('business-development')||DB::connection()->getDatabaseName()!=='pebisnis_business_dev'||getenv('BUSINESS_SCHEMA_INSTALL')!=='1')throw new RuntimeException('Business development only');
+  // Explicit installer identity already verified by RuntimeGuard::install().
   if((int)DB::selectOne("SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_schema=DATABASE() AND LEFT(table_name,3)='v2_'")->n!==0)throw new RuntimeException('Existing V2 forbidden');
   foreach([
    "CREATE TABLE bp_cs_thread (business_id CHAR(36) NOT NULL, bot_id CHAR(36) NOT NULL, id CHAR(36) NOT NULL, telegram_user_id BIGINT UNSIGNED NOT NULL, private_chat_id BIGINT UNSIGNED NOT NULL, display_name VARCHAR(200) NOT NULL, status ENUM('OPEN','WAITING','CLOSED') NOT NULL DEFAULT 'OPEN', unread INT UNSIGNED NOT NULL DEFAULT 0, updated_at DATETIME(6) NOT NULL, PRIMARY KEY(business_id,bot_id,id), UNIQUE KEY bp_cs_identity(business_id,bot_id,telegram_user_id), KEY bp_cs_inbox(status,updated_at), FOREIGN KEY(business_id,bot_id) REFERENCES bp_bot(business_id,id), CHECK(telegram_user_id=private_chat_id))",

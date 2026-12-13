@@ -4,7 +4,7 @@ use Illuminate\Support\Facades\DB;
 return new class extends Migration{
  public function up():void{
   \App\Support\Business\RuntimeGuard::install();
-  if(PHP_SAPI!=='cli'||!app()->environment('business-development')||DB::connection()->getDatabaseName()!=='pebisnis_business_dev'||getenv('BUSINESS_SCHEMA_INSTALL')!=='1')throw new RuntimeException('Business development only');
+  // Explicit installer identity already verified by RuntimeGuard::install().
   if((int)DB::selectOne("SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_schema=DATABASE() AND LEFT(table_name,3)='v2_'")->n!==0)throw new RuntimeException('Existing V2 forbidden');
   foreach([
    "CREATE TABLE bp_sb_clock (business_id CHAR(36) PRIMARY KEY, virtual_at DATETIME(6) NOT NULL, FOREIGN KEY(business_id) REFERENCES bp_business(id))",
