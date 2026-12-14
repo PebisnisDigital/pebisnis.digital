@@ -6,7 +6,7 @@ final class BotConnectionPolicy{
   return is_string($token)&&preg_match('/^([1-9][0-9]{5,15}):[A-Za-z0-9_-]{30,100}$/D',$token,$m)?$m[1]:null;
  }
  public static function allowed(string $id,string $allow,string $deny):bool{
-  $ids=array_map('trim',explode(',',$allow));$blocked=array_merge(['9215947496'],array_map('trim',explode(',',$deny)));
+  $ids=array_map('trim',explode(',',$allow));$blocked=array_merge(['9215947496','8610341168'],array_map('trim',explode(',',$deny)));
   return preg_match('/^[1-9][0-9]{5,15}$/D',$id)===1&&in_array($id,$ids,true)&&!in_array($id,$blocked,true);
  }
  public static function identity(array $r,string $expected):bool{

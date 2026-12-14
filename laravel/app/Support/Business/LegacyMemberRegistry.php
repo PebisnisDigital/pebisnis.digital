@@ -1,0 +1,42 @@
+<?php
+declare(strict_types=1);
+namespace App\Support\Business;
+use Illuminate\Support\Facades\Crypt;
+final class LegacyMemberRegistry{
+ // Encrypted, private, single-generation HOLD registry. Not bp_member or active entitlements.
+ public function __construct(private string $dir){}
+ private function locked(callable $fn):mixed{
+  if(!is_dir($this->dir)&&!mkdir($this->dir,0700,true)&&!is_dir($this->dir))throw new \RuntimeException('Registry directory unavailable.');
+  if(is_link($this->dir))throw new \RuntimeException('Registry directory refused.');
+  $fp=fopen($this->dir.'/lock','c');if(!$fp||!flock($fp,LOCK_EX))throw new \RuntimeException('Registry lock unavailable.');
+  try{return $fn();}finally{flock($fp,LOCK_UN);fclose($fp);}
+ }
+ private function load():?array{
+  $p=$this->dir.'/registry.enc';if(!is_file($p))return null;
+  return json_decode(Crypt::decryptString(file_get_contents($p)),true,32,JSON_THROW_ON_ERROR);
+ }
+ private function save(array $s):void{
+  $body=Crypt::encryptString(json_encode($s,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE));$tmp=$this->dir.'/registry.tmp';$p=$this->dir.'/registry.enc';
+  if(file_put_contents($tmp,$body,LOCK_EX)!==strlen($body)||!chmod($tmp,0600)||!rename($tmp,$p)){@unlink($tmp);throw new \RuntimeException('Registry persistence failed.');}
+ }
+ private function info(?array $s):array{return $s?['state'=>$s['state'],'digest'=>$s['digest'],'snapshot_at'=>$s['snapshot_at'],'counts'=>$s['counts']]:['state'=>'EMPTY','digest'=>null,'snapshot_at'=>null,'counts'=>[]];}
+ public function status():array{return $this->locked(fn()=>$this->info($this->load()));}
+ public function stage(array $snapshot):array{return $this->locked(function()use($snapshot){
+  $digest=hash('sha256',json_encode($snapshot,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE));$old=$this->load();
+  if($old&&$old['state']!=='ROLLED_BACK'){
+   if($old['digest']===$digest)return $this->info($old);
+   throw new \InvalidArgumentException('Snapshot berbeda. Rollback registry lama terlebih dahulu.');
+  }
+  $s=['state'=>'STAGED','digest'=>$digest,'snapshot_at'=>$snapshot['snapshot_at'],'counts'=>$snapshot['counts'],'snapshot'=>$snapshot];$this->save($s);return $this->info($s);
+ });}
+ public function confirm(string $digest):array{return $this->locked(function()use($digest){
+  $s=$this->load();if(!$s||!hash_equals($s['digest'],$digest)||!in_array($s['state'],['STAGED','CONFIRMED_HOLD'],true))throw new \InvalidArgumentException('Preview sudah berubah.');
+  $s['state']='CONFIRMED_HOLD';$this->save($s);return $this->info($s);
+ });}
+ public function rollback(string $digest):array{return $this->locked(function()use($digest){
+  $s=$this->load();if(!$s||!hash_equals($s['digest'],$digest)||!in_array($s['state'],['STAGED','CONFIRMED_HOLD','ROLLED_BACK'],true))throw new \InvalidArgumentException('Registry tidak cocok.');
+  // Replace encrypted registry with a tombstone; no production member or entitlement ever written.
+  unset($s['snapshot']);$s['state']='ROLLED_BACK';$this->save($s);return $this->info($s);
+ });}
+ public function simulate(array $u):array{return $this->locked(function()use($u){$s=$this->load();if(!$s||$s['state']!=='CONFIRMED_HOLD')return ['result'=>'NOT_CONFIRMED'];return LegacyMemberSnapshot::resolve($s['snapshot'],$u);});}
+}

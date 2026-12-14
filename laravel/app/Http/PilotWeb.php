@@ -39,6 +39,23 @@ final class PilotWeb{
   }
   return redirect('/admin')->with('notice','Impor S3 dijadwalkan. Pantau status pada halaman ini.');
  }
+ private function migrationRegistry():\App\Support\Business\LegacyMemberRegistry{return new \App\Support\Business\LegacyMemberRegistry('/pilot-private/legacy-members');}
+ private function migrationGuard(Request $r):void{
+  self::guard($r);abort_unless(getenv('BP_PILOT_SEND_FREE')==='0'&&\App\Support\Business\PilotS3Import::status()['state']==='COMPLETE'&&P::inventory()===['episodes'=>365,'source'=>365]&&!P::control()->bot_id&&!P::control()->enabled,409,'Impor materi belum lengkap atau pilot tidak terkunci.');
+ }
+ public function migration(Request $r){self::guard($r);return view('business.pilot-legacy-members',['status'=>$this->migrationRegistry()->status(),'ready'=>getenv('BP_PILOT_SEND_FREE')==='0'&&\App\Support\Business\PilotS3Import::status()['state']==='COMPLETE'&&P::inventory()===['episodes'=>365,'source'=>365]&&!P::control()->bot_id&&!P::control()->enabled]);}
+ public function migrationStage(Request $r){
+  $this->migrationGuard($r);$d=$r->validate(['members_csv'=>'required|file|max:11719','expected'=>'required|integer|min:1|max:10000','confirm'=>'accepted']);
+  try{$snapshot=\App\Support\Business\LegacyMemberSnapshot::parse($r->file('members_csv')->getRealPath(),(int)$d['expected']);$s=$this->migrationRegistry()->stage($snapshot);P::audit('LEGACY_MEMBER_STAGED',['digest'=>$s['digest'],'counts'=>$s['counts']]);}
+  catch(\InvalidArgumentException $e){return redirect('/admin/migrasi-member')->withErrors(['members_csv'=>$e->getMessage()]);}
+  return redirect('/admin/migrasi-member');
+ }
+ public function migrationDecision(Request $r){
+  $this->migrationGuard($r);$d=$r->validate(['digest'=>'required|regex:/^[a-f0-9]{64}$/D','decision'=>'required|in:confirm,rollback','confirm'=>'accepted']);
+  try{$registry=$this->migrationRegistry();$s=$d['decision']==='confirm'?$registry->confirm($d['digest']):$registry->rollback($d['digest']);P::audit('LEGACY_MEMBER_'.$s['state'],['digest'=>$s['digest'],'counts'=>$s['counts']]);}
+  catch(\InvalidArgumentException $e){return redirect('/admin/migrasi-member')->withErrors(['decision'=>$e->getMessage()]);}
+  return redirect('/admin/migrasi-member');
+ }
  public function connect(Request $r){self::guard($r);$d=$r->validate(['bot_token'=>'required|string|max:128','bot_id'=>'required|string|regex:/^[1-9][0-9]{5,15}$/D','confirm'=>'accepted']);P::connect($d['bot_token'],$d['bot_id']);return redirect('/admin')->with('notice','Bot baru terhubung.');}
  public function invite(Request $r){self::guard($r);$d=$r->validate(['recipient'=>'required|string|regex:/^[1-9][0-9]{0,15}$/D','confirm'=>'accepted']);return redirect('/admin')->with('pilot_invite',P::invite((int)$d['recipient']));}
  public function schedule(Request $r){self::guard($r);$d=$r->validate(['enabled'=>'required|in:0,1','hour'=>'required|integer|min:0|max:23','confirm'=>'accepted']);P::enable((string)$d['enabled']==='1',(int)$d['hour']);return redirect('/admin');}
