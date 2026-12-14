@@ -65,7 +65,9 @@ try{
  $manual=new \App\Http\ManualWeb();
  $manualPage=$manual->page(req($anon))->render();
  ck(str_contains($manualPage,'1481034260')&&str_contains($manualPage,'1770018657723'),'both transfer destinations render');
- try{$manual->admin(req($anon));throw new RuntimeException('anonymous transfer admin accepted');}catch(HttpExceptionInterface $e){ck($e->getStatusCode()===403,'anonymous transfer admin denied');}
+ $transferLogin=$manual->admin(req($anon));
+ ck($transferLogin->getStatusCode()===302&&str_ends_with($transferLogin->getTargetUrl(),'/admin')&&$anon->pull('bp_transfer_after_login')===true,'anonymous transfer GET redirects to login without disclosure');
+ try{$manual->proof(req($anon),'00000000-0000-0000-0000-000000000000');throw new RuntimeException('anonymous proof accepted');}catch(HttpExceptionInterface $e){ck($e->getStatusCode()===403,'anonymous proof denied');}
  try{$manual->approve(req($anon,'POST',[]),'00000000-0000-0000-0000-000000000000');throw new RuntimeException('anonymous approval accepted');}catch(HttpExceptionInterface $e){ck($e->getStatusCode()===403,'anonymous transfer approval denied');}
  echo "BP_FAST_MANUAL_UI_PASS\n";
  $access=$fast->page(req($anon))->render();ck(str_contains($access,'Kode akses cadangan'),'stable /akses recovery shell renders');

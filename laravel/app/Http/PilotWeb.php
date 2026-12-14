@@ -33,7 +33,7 @@ final class PilotWeb{
   $a=self::row();$d=$r->validate(['email'=>'required|email|max:190','password'=>'required|string|max:72']);
   abort_if(RateLimiter::tooManyAttempts('pilot-login',5),429);RateLimiter::hit('pilot-login',300);
   abort_unless($a->activated_at!==null&&is_string($a->password_hash)&&hash_equals(self::email(),strtolower($d['email']))&&strlen($d['password'])<=72&&!str_contains($d['password'],"\0")&&password_verify($d['password'],$a->password_hash),403,'Email atau password tidak sesuai.');
-  RateLimiter::clear('pilot-login');$r->session()->regenerate();$r->session()->put('pilot_admin',hash_hmac('sha256',$a->email,$a->password_hash));return redirect($r->session()->pull('bp_checkout_after_login',false)===true?'/checkout?uji=1':'/admin');
+  RateLimiter::clear('pilot-login');$r->session()->regenerate();$r->session()->put('pilot_admin',hash_hmac('sha256',$a->email,$a->password_hash));$transfer=$r->session()->pull('bp_transfer_after_login',false)===true;$checkout=$r->session()->pull('bp_checkout_after_login',false)===true;return redirect($transfer?'/admin/transfer':($checkout?'/checkout?uji=1':'/admin'));
  }
  public function logout(Request $r){self::guard($r);$r->session()->invalidate();$r->session()->regenerateToken();return redirect('/admin');}
  public function import(Request $r){self::guard($r);abort_if(in_array(\App\Support\Business\PilotS3Import::status()['state'],['QUEUED','FAILED'],true),409,'Impor S3 sedang tersedia.');$r->validate(['bundle'=>'required|file|max:112640','confirm'=>'accepted']);P::import($r->file('bundle')->getRealPath());return redirect('/admin?menu=pengaturan')->with('notice','365 episode dan media berhasil diverifikasi dan dipublikasikan untuk pilot.');}
