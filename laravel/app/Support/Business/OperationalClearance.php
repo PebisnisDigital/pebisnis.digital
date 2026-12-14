@@ -19,6 +19,9 @@ final class OperationalClearance{
    $m=&$s['members'][$uid];$eps=$m['claimed_episodes'];$eps[]=$c['episode'];$eps=array_values(array_unique($eps));sort($eps,SORT_NUMERIC);$m['claimed_episodes']=$eps;$n=0;while(in_array($n+1,$eps,true))$n++;$m['last_contiguous_claim']=$n;unset($m);
   }
   if(!hash_equals($fresh['source_digest'],MigrationControl::digest($s['members'])))return $bad;
+  // The exported aggregate must agree with the effective member rows.
+  $s['counts']['claims']=$fresh['claims'];$s['counts']['mapped_members']=0;$s['counts']['unknown_members']=0;$s['counts']['gap_members']=0;
+  foreach($s['members'] as $m){$eps=$m['claimed_episodes'];$s['counts']['mapped_members']+=(int)(bool)$eps;$s['counts']['unknown_members']+=(int)!$eps;$s['counts']['gap_members']+=(int)($eps&&$m['last_contiguous_claim']!==max($eps));}
   return ['verified'=>true,'count'=>count($delta['claims']),'snapshot'=>$s,'reason'=>'APPEND_ONLY_MATCH'];
  }
  public static function summary(array $base,array $old,array $fresh,array $detail,array $review,array $delta):array{

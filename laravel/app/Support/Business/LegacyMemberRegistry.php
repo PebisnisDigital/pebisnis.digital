@@ -117,6 +117,10 @@ final class LegacyMemberRegistry{
     if(is_file($dp)&&is_file($dr)&&!is_link($dp)&&!is_link($dr)){$rr=json_decode(Crypt::decryptString(file_get_contents($dr)),true,16,JSON_THROW_ON_ERROR);$ops['delta_archive_verified']=($rr['verified']??false)===true&&hash_equals((string)$rr['cipher_sha256'],hash_file('sha256',$dp))&&RegistryOffVolumeBackup::verifyBytes(file_get_contents($dp),$ds,$effective);}
    }catch(\Throwable){$ops['delta_archive_verified']=false;}
   }
+  $review=$this->readReview($s);$latestDigest=hash('sha256',json_encode($effective,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE));$rr=$review['final_recovery_receipt']??[];
+  $ops['latest_independent_recovery']=($ops['source_delta_verified']??false)&&(($ops['base_recovery_verified']&&$ops['delta_claims']===0)||(($rr['verified']??false)===true&&($rr['operator_attested_external_copy']??false)===true&&($rr['app_key_exported']??true)===false&&hash_equals($latestDigest,(string)($rr['snapshot_digest']??''))));
+  $ops['final_recovery_ready']=($ops['source_delta_verified']??false)&&(($ops['delta_claims']===0&&($backup['verified']??false))||$ops['delta_archive_verified']);
+  $ops['supplemental_source']=OperationalClearance::env('BP_FINAL_SOURCE_AUDIT');$ops['registry_confirmed']=$s['state']==='CONFIRMED_HOLD';
   $latestCutover=CutoverRehearsal::report($effective,$fresh,$backup);
   return ['available'=>true]+FinalCutoverReadiness::build($latestCutover,$fresh,$remote,$ops);
  });}
@@ -138,5 +142,16 @@ final class LegacyMemberRegistry{
  });}
  public function recoveryExport(string $pass):string{return $this->locked(function()use($pass){$s=$this->load();if(!$s||!in_array($s['state'],['STAGED','CONFIRMED_HOLD'],true))throw new \InvalidArgumentException('Registry tidak tersedia.');$data=['version'=>1,'digest'=>$s['digest'],'snapshot'=>$s['snapshot']];$raw=RegistryRecoveryPackage::seal($data,$pass);if(RegistryRecoveryPackage::open($raw,$pass)!==$data)throw new \RuntimeException('Recovery roundtrip failed');return $raw;});}
  public function recoveryVerify(string $raw,string $pass):void{$this->locked(function()use($raw,$pass){$s=$this->load();if(!$s||!in_array($s['state'],['STAGED','CONFIRMED_HOLD'],true))throw new \InvalidArgumentException('Registry tidak tersedia.');$x=RegistryRecoveryPackage::open($raw,$pass);if(($x['version']??null)!==1||($x['digest']??null)!==$s['digest']||($x['snapshot']??null)!==$s['snapshot'])throw new \InvalidArgumentException('Paket berbeda dari registry aktif.');$r=$this->readReview($s);$r['recovery_receipt']=['verified'=>true,'operator_attested_external_copy'=>true,'checked_at'=>gmdate(DATE_ATOM),'archive_sha256'=>hash('sha256',$raw),'app_key_exported'=>false];$this->writeReview($s,$r);});}
+ private function finalRecoveryData(array $s):array{
+  $fresh=OperationalClearance::env('BP_OPERATIONAL_CLEARANCE_EVIDENCE');$delta=OperationalClearance::env('BP_OPERATIONAL_DELTA');$d=OperationalClearance::delta($s['snapshot'],$fresh,$delta);
+  if(!$d['verified'])throw new \InvalidArgumentException('Delta tidak cocok.');
+  $snapshot=$d['snapshot'];$digest=hash('sha256',json_encode($snapshot,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE));$path=$this->dir.'/backups/'.$digest.($d['count']?'.delta.enc':'.enc');$receipt=$this->dir.'/backups/'.$digest.($d['count']?'.delta-receipt.enc':'.remote-receipt.enc');
+  if(!is_file($path)||!is_file($receipt)||is_link($path)||is_link($receipt))throw new \InvalidArgumentException('Arsip terbaru belum diverifikasi.');
+  $rr=json_decode(Crypt::decryptString(file_get_contents($receipt)),true,16,JSON_THROW_ON_ERROR);
+  if(($rr['verified']??false)!==true||!hash_equals((string)$rr['cipher_sha256'],hash_file('sha256',$path))||!RegistryOffVolumeBackup::verifyBytes(file_get_contents($path),$digest,$snapshot))throw new \InvalidArgumentException('Arsip terbaru tidak cocok.');
+  return ['version'=>2,'scope'=>'FINAL_SHADOW_HOLD','digest'=>$digest,'snapshot'=>$snapshot];
+ }
+ public function finalRecoveryExport(string $pass):string{return $this->locked(function()use($pass){$s=$this->load();if(!$s||!in_array($s['state'],['STAGED','CONFIRMED_HOLD'],true))throw new \InvalidArgumentException('Registry tidak tersedia.');$x=$this->finalRecoveryData($s);$raw=RegistryRecoveryPackage::seal($x,$pass);if(RegistryRecoveryPackage::open($raw,$pass)!==$x)throw new \RuntimeException('Recovery roundtrip failed');return $raw;});}
+ public function finalRecoveryVerify(string $raw,string $pass):void{$this->locked(function()use($raw,$pass){$s=$this->load();if(!$s||!in_array($s['state'],['STAGED','CONFIRMED_HOLD'],true))throw new \InvalidArgumentException('Registry tidak tersedia.');$expected=$this->finalRecoveryData($s);$x=RegistryRecoveryPackage::open($raw,$pass);if($x!==$expected)throw new \InvalidArgumentException('Paket bukan snapshot terbaru.');$r=$this->readReview($s);$r['final_recovery_receipt']=['verified'=>true,'operator_attested_external_copy'=>true,'checked_at'=>gmdate(DATE_ATOM),'snapshot_digest'=>$expected['digest'],'archive_sha256'=>hash('sha256',$raw),'app_key_exported'=>false];$this->writeReview($s,$r);});}
  public function simulate(array $u):array{return $this->locked(function()use($u){$s=$this->load();if(!$s||$s['state']!=='CONFIRMED_HOLD')return ['result'=>'NOT_CONFIRMED'];return LegacyMemberSnapshot::resolve($s['snapshot'],$u);});}
 }

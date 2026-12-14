@@ -32,6 +32,7 @@ su -s /bin/sh www-data -c 'php /opt/pebisnis-business/pilot-runtime-test.php'
 su -s /bin/sh www-data -c 'php /opt/pebisnis-business/pilot-shadow-audit.php'
 su -s /bin/sh www-data -c 'php /opt/pebisnis-business/pilot-transport-test.php'
 su -s /bin/sh www-data -c 'php /opt/pebisnis-business/pilot-security-load-test.php'
+su -s /bin/sh www-data -c 'php /opt/pebisnis-business/pilot-final-delta-audit.php'
 # PHP Apache requires prefork; enforce a single MPM before starting the worker.
 a2dismod mpm_event mpm_worker >/dev/null 2>&1 || true
 a2enmod mpm_prefork >/dev/null 2>&1

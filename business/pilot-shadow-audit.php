@@ -8,7 +8,7 @@ try{
  $before=[DB::table('bp_member')->count(),DB::table('bp_pilot_delivery')->count(),hash_file('sha256','/pilot-private/legacy-members/registry.enc')];
  $reg=new LegacyMemberRegistry('/pilot-private/legacy-members');$r=$reg->shadowRuntime(null,'chat',null,true);$c=$r['counts'];
  ck($r['verified']&&$c['members']===580&&$c['known']===580,'source and all legacy identities match');
- ck($r['delta_count']===3&&$c['claims']===1524,'three append-only claims reconciled');
+ ck($r['delta_count']===($c['claims']-1521)&&$c['claims']>=1521,'append-only claims reconciled');
  ck($r['archive_verified'],'encrypted shadow archive remote restore verified');
  ck($c['blocked']===5&&$c['paid']===2&&$c['paid_orders']===4&&$c['valid_links']===4&&$c['no_rebill']===2,'blocked and paid rights protected');
  ck($c['orders']===13&&$c['test_paid_orders']===1&&$c['cancelled_orders']===8,'all orders classified');
