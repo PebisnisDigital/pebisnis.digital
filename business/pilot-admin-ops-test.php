@@ -93,6 +93,10 @@ try{
   $public=$fast->checkout(req($anon))->render();ck(str_contains($public,'Pembayaran belum aktif')&&!str_contains($public,'action="/checkout/create"'),'website checkout public locked');
  }
  $manual=new \App\Http\ManualWeb();
+ try{$manual->change(req($anon,'POST',[]),'00000000-0000-0000-0000-000000000000');throw new RuntimeException('anonymous order change accepted');}catch(HttpExceptionInterface $e){ck($e->getStatusCode()===403,'anonymous order change denied');}
+ $invalidChange=\App\Http\FastWeb::call(['action'=>'admin_order_change','id'=>'00000000-0000-0000-0000-000000000000','change'=>'DELETE_TEST','expected_at'=>gmdate(DATE_ATOM),'confirm'=>true]);
+ ck(($invalidChange['error']??null)==='ORDER_NOT_FOUND','unknown order deletion denied');
+ echo "BP_ADMIN_ORDER_GUARD_PASS\n";
  $manualPage=$manual->page(req($anon))->render();
  ck(str_contains($manualPage,'1481034260')&&str_contains($manualPage,'1770018657723'),'both transfer destinations render');
  $transferLogin=$manual->admin(req($anon));

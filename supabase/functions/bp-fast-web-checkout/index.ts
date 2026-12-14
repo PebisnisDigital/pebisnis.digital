@@ -76,8 +76,26 @@ Deno.serve(async req=>{
    return json(200,data);
   }
   if(input.action==="manual_list"){
-   const {data,error}=await db.from("bp_fast_web_orders").select("id,buyer_name,transfer_bank,amount,state,mode,created_at,proof_received_at,reviewed_at,bank_verified_reference,reporting_class").eq("payment_method","TRANSFER").order("created_at",{ascending:false}).limit(100);
+   const {data,error}=await db.from("bp_fast_web_orders").select("id,buyer_name,transfer_bank,amount,state,mode,created_at,proof_received_at,reviewed_at,bank_verified_reference,reporting_class,updated_at,telegram_user_id").eq("payment_method","TRANSFER").order("created_at",{ascending:false}).limit(100);
    return error?json(503,{error:"ORDER_READ"}):json(200,{ok:true,orders:data??[]});
+  }
+  if(input.action==="admin_order_change"){
+   if(!uuid.test(input.id??"")||!["EDIT","HOLD","DELETE_TEST"].includes(input.change)||input.confirm!==true||typeof input.expected_at!=="string"||!Number.isFinite(Date.parse(input.expected_at)))return json(422,{error:"ORDER_CHANGE_INPUT"});
+   const {data:r,error}=await db.rpc("bp_fast_order_admin_change",{p_id:input.id,p_action:input.change,p_expected_at:input.expected_at,p_name:typeof input.name==="string"?input.name:null,p_bank:typeof input.bank==="string"?input.bank:null});
+   if(error||!r?.ok)return json(409,{error:r?.error??"ORDER_CHANGE_FAILED"});
+   if(input.change!=="DELETE_TEST")return json(200,{ok:true,access_hash:r.access_hash});
+   // The row is now HOLD: access is revoked and no new proof can be bound.
+   // Clean storage through the supported Storage API, never delete storage metadata via SQL.
+   const prefix="fast-web/"+input.id;
+   const {data:files,error:listError}=await db.storage.from("payment-proofs").list(prefix,{limit:100});
+   if(listError||!files||files.length>=100||files.some(x=>!x.id||typeof x.name!=="string"||!/^[A-Za-z0-9_.-]+$/.test(x.name)))return json(503,{ok:false,error:"PROOF_CLEANUP_HOLD",access_hash:r.access_hash});
+   const paths=files.map(x=>prefix+"/"+x.name);
+   if(r.proof_path&&(!r.proof_path.startsWith(prefix+"/")||r.proof_path.slice(prefix.length+1).includes("/")))return json(409,{ok:false,error:"PROOF_SCOPE_HOLD",access_hash:r.access_hash});
+   if(paths.length){const removed=await db.storage.from("payment-proofs").remove(paths);if(removed.error)return json(503,{ok:false,error:"PROOF_CLEANUP_HOLD",access_hash:r.access_hash});}
+   const recheck=await db.storage.from("payment-proofs").list(prefix,{limit:1});
+   if(recheck.error||recheck.data?.length!==0)return json(503,{ok:false,error:"PROOF_CLEANUP_HOLD",access_hash:r.access_hash});
+   const {data:deleted,error:delErr}=await db.from("bp_fast_web_orders").delete().eq("id",input.id).eq("payment_method","TRANSFER").eq("reporting_class","TEST").eq("state","HOLD").select("id").maybeSingle();
+   return delErr||!deleted?json(409,{ok:false,error:"DELETE_HOLD",access_hash:r.access_hash}):json(200,{ok:true,deleted:true,proofs_removed:paths.length,access_hash:r.access_hash});
   }
   if(input.action==="manual_proof"||input.action==="manual_approve"){
    if(!uuid.test(input.id??""))return json(422,{error:"ORDER"});
