@@ -2218,16 +2218,25 @@ export function Dashboard({ config }: { config: SupabasePublicConfig }) {
     setOrderBusy(`review:${proof.id}`);
     setOrderMessage(null);
     try {
-      const { data, error } = await getSupabase(config).rpc("admin_review_payment_proof", {
-        p_order_id: order.id,
-        p_proof_id: proof.id,
+      if(location.hostname!=="127.0.0.1" && location.hostname!=="localhost")throw new Error("PREPARATION_ONLY");
+      const amount=decision==="APPROVE"?Number(window.prompt("Nominal transfer yang sudah diverifikasi (rupiah)","")):null;
+      const reference=decision==="APPROVE"?window.prompt("Referensi mutasi bank (minimal 8 karakter)",""):null;
+      if(decision==="APPROVE"&&(!Number.isSafeInteger(amount)||amount!==order.amount_idr||!reference||reference.trim().length<8))throw new Error("Konfirmasi nominal dan referensi diperlukan.");
+      const { data, error } = await getSupabase(config).rpc("bp_review_proof_candidate", {
+        p_order: order.id,
+        p_proof: proof.id,
         p_decision: decision,
-        p_rejection_reason: decision === "REJECT" ? reason : null,
+        p_amount: amount,
+        p_reference: reference,
+        p_reason: decision === "REJECT" ? reason : null,
       });
       if (error) throw error;
+      if(data?.decision!==(decision==="APPROVE"?"SETTLED":"REJECTED"))throw new Error("REVIEW_HOLD");
+      const refreshed=await getSupabase(config).from("purchase_orders").select("*").eq("id",order.id).single();
+      if(refreshed.error||!refreshed.data)throw new Error("Refresh order diperlukan.");
       setPurchaseOrders((current) => current.map((item) => item.id !== order.id ? item : {
         ...item,
-        ...data,
+        ...refreshed.data,
         payment_proofs: item.payment_proofs.map((candidate) => candidate.id === proof.id ? {
           ...candidate,
           status: decision === "APPROVE" ? "APPROVED" : "REJECTED",
