@@ -76,7 +76,7 @@ let sites=0;
 for(const dir of fs.readdirSync(src)){fs.mkdirSync(dest+"/"+dir);const names=new Set([...fs.readdirSync(src+"/"+dir),...(dir==="_shared"?fs.readdirSync(origsrc+"/_shared"):[])]);
  for(const name of names){let file=src+"/"+dir+"/"+name;if(!fs.existsSync(file))file=origsrc+"/"+dir+"/"+name;let s=fs.readFileSync(file,"utf8");
  if(dir!=="_shared"){if(/\bfetch\(/.test(s))throw Error("RAW_FETCH");sites+=(s.match(/\bfencedFetch\(/g)||[]).length;}
- s=s.replace(/import\s*\{\s*createClient\s*\}\s*from\s*"npm:@supabase\/supabase-js@[^"]+";/g,"const {createClient}=globalThis.fixtureSDK;").replace(/import\s*\{([\s\S]*?)\}\s*from\s*"npm:@imagemagick\/magick-wasm@[^"]+";/g,(_,names)=>"const {"+names+"}=globalThis.fixtureMagick;").replace(/from\s*"([^"]+)\.ts"/g,'from "$1.mjs"');
+ s=s.replace(/import\s*\{\s*createClient\s*\}\s*from\s*"npm:@supabase\/supabase-js@[^"]+";/g,"const {createClient}=globalThis.fixtureSDK;").replace(/import\s*\{([^}]*?)\}\s*from\s*"npm:@imagemagick\/magick-wasm@[^"]+";/g,(_,names)=>"const {"+names+"}=globalThis.fixtureMagick;").replace(/from\s*"([^"]+)\.ts"/g,'from "$1.mjs"');
  const compiled=ts.transpileModule(s,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;fs.writeFileSync(dest+"/"+dir+"/"+name.replace(/\.ts$/,".mjs"),compiled);
  }}
 const modules={};for(const slug of fs.readdirSync(src).filter(s=>s!=="_shared")){loading=slug;modules[slug]=await import("file://"+dest+"/"+slug+"/index.mjs");}
