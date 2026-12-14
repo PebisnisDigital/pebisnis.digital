@@ -6,9 +6,9 @@ final class BotParityEngine{
  // Isolated synthetic-only adapter. No Telegram, HTTP, payment gateway, Original DB, or real member writes.
  public const PRODUCT='PEBISNIS DIGITAL TELEGRAM';
  public const FIXTURE_MIN=990000000000000; public const FIXTURE_MAX=990000000000099;
- private PDO $db;private array $catalog;private string $signing;
+ private PDO $db;private array $catalog;private string $signing;private bool $outer=false;
  public function __construct(string $path,array $catalog,string $signing){
-  if(!CutoverRehearsal::liveLocked()||getenv('BP_PILOT_APP')!=='1'||getenv('BP_PILOT_SEND_FREE')!=='0'||getenv('BUSINESS_PAYMENT_LIVE')!=='0'||getenv('BUSINESS_SEND_LIVE')!=='0'||!str_starts_with($path,sys_get_temp_dir().'/bp-parity-')||!str_ends_with($path,'/fixture.sqlite')||is_link($path)||strlen($signing)<32)throw new \RuntimeException('PARITY_SCOPE_REFUSED');
+  if(!CutoverRehearsal::liveLocked()||getenv('BP_PILOT_APP')!=='1'||getenv('BP_PILOT_SEND_FREE')!=='0'||getenv('BUSINESS_PAYMENT_LIVE')!=='0'||getenv('BUSINESS_SEND_LIVE')!=='0'||!(str_starts_with($path,sys_get_temp_dir().'/bp-parity-')||preg_match('~^/pilot-private/runtime-lab/bp-parity-admin-[a-f0-9]{48}/fixture\.sqlite$~D',$path))||!str_ends_with($path,'/fixture.sqlite')||is_link($path)||strlen($signing)<32)throw new \RuntimeException('PARITY_SCOPE_REFUSED');
   if(count($catalog)!==365||array_keys($catalog)!==range(1,365))throw new \RuntimeException('CATALOG_INCOMPLETE');
   $this->catalog=$catalog;$this->signing=$signing;$this->db=new PDO('sqlite:'.$path,null,null,[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION]);chmod($path,0600);
   $this->db->exec('PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS state(id INTEGER PRIMARY KEY CHECK(id=1), body TEXT NOT NULL);');
@@ -16,8 +16,46 @@ final class BotParityEngine{
  }
  private static function uid(int $uid):string{if($uid<self::FIXTURE_MIN||$uid>self::FIXTURE_MAX)throw new \InvalidArgumentException('SYNTHETIC_ID_ONLY');return (string)$uid;}
  private function tx(callable $fn):mixed{
-  $this->db->exec('BEGIN IMMEDIATE');
-  try{$s=json_decode($this->db->query('SELECT body FROM state WHERE id=1')->fetchColumn(),true,32,JSON_THROW_ON_ERROR);$r=$fn($s);$q=$this->db->prepare('UPDATE state SET body=? WHERE id=1');$q->execute([json_encode($s,JSON_THROW_ON_ERROR)]);$this->db->exec('COMMIT');return $r;}catch(\Throwable $e){$this->db->exec('ROLLBACK');throw $e;}
+  if(!$this->outer)$this->db->exec('BEGIN IMMEDIATE');
+  try{$s=json_decode($this->db->query('SELECT body FROM state WHERE id=1')->fetchColumn(),true,32,JSON_THROW_ON_ERROR);$r=$fn($s);$q=$this->db->prepare('UPDATE state SET body=? WHERE id=1');$q->execute([json_encode($s,JSON_THROW_ON_ERROR)]);if(!$this->outer)$this->db->exec('COMMIT');return $r;}catch(\Throwable $e){if(!$this->outer)$this->db->exec('ROLLBACK');throw $e;}
+ }
+ public function runtimeAction(string $nonce,string $action,callable $fn):array{
+  if($this->outer||!preg_match('/^[a-f0-9]{32}$/D',$nonce)||!preg_match('/^[a-z_]{1,32}$/D',$action))throw new \InvalidArgumentException('RUNTIME_ACTION');
+  $this->db->exec('BEGIN IMMEDIATE');$this->outer=true;
+  try{
+   $s=$this->state();$seen=$s['runtime_nonces']??[];
+   if(isset($seen[$nonce])){$this->db->exec('COMMIT');return ['result'=>'DUPLICATE_ACTION'];}
+   if(count($seen)>=5000)throw new \RuntimeException('RUNTIME_AUDIT_CAP');
+   $r=$fn($this);if(!is_array($r)||!is_string($r['result']??null))throw new \RuntimeException('RUNTIME_RESULT');
+   $this->tx(function(array &$s)use($nonce,$action,$r){
+    $s['runtime_nonces'][$nonce]=true;$s['runtime_audit'][]=['seq'=>count($s['runtime_audit']??[])+1,'action'=>$action,'result'=>$r['result'],'at'=>gmdate(DATE_ATOM),'generation'=>$s['generation']??1,'transport'=>'SIMULATED'];
+   });
+   $this->db->exec('COMMIT');return $r;
+  }catch(\Throwable $x){$this->db->exec('ROLLBACK');throw $x;}finally{$this->outer=false;}
+ }
+ public function checkpoint():array{return $this->tx(function(array &$s){
+  if($s['stop'])return ['result'=>'EMERGENCY_HOLD'];
+  $keys=['members','orders','deliveries','inbox','threads','clock','published','updates','operator_nonces'];$copy=[];foreach($keys as $k)$copy[$k]=$s[$k]??[];
+  $s['runtime_checkpoint']=['body'=>$copy,'sha'=>hash('sha256',json_encode($copy,JSON_THROW_ON_ERROR)),'at'=>gmdate(DATE_ATOM)];
+  return ['result'=>'CHECKPOINT_SAVED'];
+ });}
+ public function rollbackRuntime():array{return $this->tx(function(array &$s){
+  $p=$s['runtime_checkpoint']??null;if(!is_array($p)||!is_array($p['body']??null)||!hash_equals((string)($p['sha']??''),hash('sha256',json_encode($p['body'],JSON_THROW_ON_ERROR))))return ['result'=>'CHECKPOINT_UNAVAILABLE'];
+  foreach($p['body'] as $k=>$v)$s[$k]=$v;
+  $s['links']=[];$s['stop']=true;$s['generation']=($s['generation']??1)+1;
+  return ['result'=>'ROLLBACK_HOLD'];
+ });}
+ public function resetRuntime():array{return $this->tx(function(array &$s){
+  if(!$s['stop'])return ['result'=>'STOP_REQUIRED'];
+  foreach(['members','updates','orders','links','deliveries','threads','published','inbox','operator_nonces'] as $k)$s[$k]=[];
+  unset($s['runtime_checkpoint']);$s['clock']=1700000000;$s['generation']=($s['generation']??1)+1;$s['stop']=false;
+  return ['result'=>'NEW_FIXTURE_GENERATION'];
+ });}
+ public function tickRuntime():array{
+  $s=$this->state();if($s['stop'])return ['result'=>'EMERGENCY_HOLD'];
+  $expired=$this->advance(0);$sent=0;
+  foreach($s['members'] as $uid=>$m){if($m['daily']&&$m['status']==='ACTIVE'&&!$m['paid']){$r=$this->daily((int)$uid);if($r['result']==='EPISODE_SENT_SIMULATED')$sent++;}}
+  return ['result'=>'SCHEDULER_TICK_SIMULATED','sent'=>$sent]+$expired;
  }
  public function state():array{return $this->tx(fn(array &$s)=>$s);}
  public function fixture(int $uid,string $status='ACTIVE',?int $last=0,array $claimed=[],bool $paid=false,bool $marketing=false):void{
@@ -105,7 +143,7 @@ final class BotParityEngine{
  }
  public function library(string $token):array{return $this->tx(function(array &$s)use($token){
   if(!preg_match('/^[a-f0-9]{64}$/D',$token))return [];$l=$s['links'][hash('sha256',$token)]??null;
-  return $l&&$l['expires']>$s['clock']&&($s['members'][$l['uid']]['paid']??false)?array_values($this->catalog):[];
+  return !$s['stop']&&$l&&$l['expires']>$s['clock']&&($s['members'][$l['uid']]['paid']??false)&&($s['members'][$l['uid']]['status']??'BLOCKED')!=='BLOCKED'?array_values($this->catalog):[];
  });}
  public function daily(int $uid,bool $uncertain=false):array{$id=self::uid($uid);return $this->tx(function(array &$s)use($id,$uncertain){
   $m=$s['members'][$id]??null;if(!$m||$m['last']===null||$m['last']>=365||$m['next']>$s['clock']||($m['claimed']&&max($m['claimed'])>$m['last']))return ['result'=>'PROGRESS_OR_SCHEDULE_HOLD'];return $this->claim($s,$id,$m['last']+1,true,$uncertain);

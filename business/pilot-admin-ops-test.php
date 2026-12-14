@@ -6,7 +6,7 @@ function ck(bool $v,string $s):void{if(!$v)throw new RuntimeException($s);echo "
 function req(Store $s,string $method='GET',array $data=[]):Request{$r=Request::create('https://pilot.invalid/admin/operasional',$method,$data);$r->setLaravelSession($s);return $r;}
 if(!PilotApp::ready()||getenv('BP_PILOT_SEND_FREE')!=='0')exit(1);
 $before=[DB::table('bp_member')->count(),DB::table('bp_pilot_delivery')->count()];
-$a=DB::table('bp_admin_account')->where('id',1)->first();$s=new Store('ops-test',new ArraySessionHandler(60));$s->start();$app->instance('session.store',$s);$c=new C();$key=null;
+$a=DB::table('bp_admin_account')->where('id',1)->first();$s=new Store('ops-test',new ArraySessionHandler(60));$s->start();$app->instance('session.store',$s);$key=bin2hex(random_bytes(24));$c=new C($key);
 try{
  try{$c->page(req($s));throw new RuntimeException('anonymous accepted');}catch(HttpExceptionInterface $e){ck($e->getStatusCode()===403,'anonymous admin denied');}
  $s->put('pilot_admin',hash_hmac('sha256',$a->email,$a->password_hash));$v=$c->page(req($s));$key=$s->get('pilot_ops_key');$html=$v->render();ck(str_contains($html,'Inbox Percakapan Bot')&&str_contains($html,'Emergency Stop')&&str_contains($html,'Transaksi')&&count($v->getData()['s']['members'])===4,'integrated dashboard renders four synthetic members');
