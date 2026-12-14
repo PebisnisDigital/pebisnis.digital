@@ -16,8 +16,8 @@ final class OriginalCs{
   }catch(\Throwable){return ['ok'=>false,'error'=>'CONNECTION_UNKNOWN'];}
  }
  public function page(Request $r){
-  if(!PilotWeb::isSignedIn($r)){$r->session()->put('bp_cs_after_login',true);$r->session()->forget(['bp_transfer_after_login','bp_checkout_after_login']);return redirect('/superadmin');}
-  PilotWeb::bridgePrincipal($r);
+  if(!BotAdmin::originalSignedIn($r)){abort_if($r->session()->has('bp_magic_business')||$r->session()->has('bp_partner_id'),403);$r->session()->put('bp_cs_after_login',true);$r->session()->forget(['bp_transfer_after_login','bp_checkout_after_login']);return redirect('/admin');}
+  BotAdmin::requireOriginal($r);
   $data=$r->validate(['thread'=>'nullable|uuid','filter'=>'nullable|in:all,unread,read,pending,replied']);$thread=$data['thread']??null;$filter=$data['filter']??'all';
   $inbox=self::call(['action'=>'inbox','thread'=>$thread]);
   // Telegram identity is verified again by the backend for every actual send.
@@ -28,10 +28,10 @@ final class OriginalCs{
    if(($health['telegram_identity_verified']??false)===true)Cache::put('bp-cs-health-v2',$health,90);
   }
   $inbox['reply_ready']=($health['ok']??false)&&($health['telegram_identity_verified']??false);
-  return view('business.original-cs',['inbox'=>$inbox,'requestId'=>(string)Str::uuid(),'filter'=>$filter]);
+  return view('business.original-cs',['inbox'=>$inbox,'requestId'=>(string)Str::uuid(),'filter'=>$filter,'super'=>PilotWeb::isSignedIn($r)]);
  }
  public function markRead(Request $r){
-  PilotWeb::bridgePrincipal($r);
+  BotAdmin::requireOriginal($r);
   $d=$r->validate(['thread'=>'required|uuid','source'=>'required|uuid','filter'=>'nullable|in:all,unread,read,pending,replied']);
   $result=self::call(['action'=>'mark_read','thread'=>$d['thread'],'source'=>$d['source']]);
   $ok=($result['ok']??false)===true;
@@ -39,7 +39,7 @@ final class OriginalCs{
   return redirect('/admin/cs?'.http_build_query(['thread'=>$d['thread'],'filter'=>$d['filter']??'all']))->with('notice',$ok?'Percakapan ditandai sudah dibaca.':'Status baca belum tersimpan. Silakan coba lagi.');
  }
  public function reply(Request $r){
-  PilotWeb::bridgePrincipal($r);
+  BotAdmin::requireOriginal($r);
   $d=$r->validate(['thread'=>'required|uuid','request_id'=>'required|uuid','body'=>'required|string|max:4096','filter'=>'nullable|in:all,unread,read,pending,replied']);
   $result=self::call(['action'=>'reply','thread'=>$d['thread'],'request_id'=>$d['request_id'],'body'=>$d['body']]);
   $msg=match($result['state']??''){

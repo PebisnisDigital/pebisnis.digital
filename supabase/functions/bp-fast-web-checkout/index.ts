@@ -164,6 +164,12 @@ Deno.serve(async req=>{
    const {data,error}=await db.from("bp_business_registry_v3").update(changes).eq("id",input.id).eq("updated_at",input.expected_at).select("id").maybeSingle();
    return error||!data?json(409,{error:"SETTINGS_CONFLICT"}):json(200,{ok:true});
   }
+  if(input.action==="original_members"){
+   const page=integer(input.page??1);
+   if(page===null||page<1||page>1000||!["all","active","subscribed","paid"].includes(input.filter))return json(422,{error:"FILTER"});
+   const {data,error}=await db.rpc("bp_original_admin_members_v3",{p_page:page,p_filter:input.filter});
+   return error||!data?.ok?json(503,{error:"MEMBERS_READ"}):json(200,data);
+  }
   if(input.action==="admin_snapshot"){
    const page=integer(input.page??0);
    if(page===null||page>1000)return json(422,{error:"PAGE"});

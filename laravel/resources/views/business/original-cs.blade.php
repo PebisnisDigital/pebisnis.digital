@@ -1,6 +1,6 @@
 <!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Customer Service | PEBISNIS.DIGITAL</title><link rel="stylesheet" href="/admin.css"><link rel="stylesheet" href="/business.css"><link rel="stylesheet" href="/cs-clean.css"><link rel="stylesheet" href="/superadmin-clean.css"></head>
-<body class="admin-shell bp-shell clean-admin"><a class="skip" href="#main">Ke konten</a>@include('business.superadmin-sidebar',['tab'=>'cs'])
-<main class="workspace" id="main"><header class="topbar clean-topbar"><span class="clean-breadcrumb">Customer Service</span><div class="clean-profile"><a href="/admin/cs">Muat ulang</a><form action="/logout" method="post">@csrf<button class="secondary-button">Keluar</button></form></div></header>
+<body class="admin-shell bp-shell clean-admin"><a class="skip" href="#main">Ke konten</a>@include('business.bot-admin-sidebar',['tab'=>'cs','super'=>$super??false])
+<main class="workspace" id="main"><header class="topbar clean-topbar"><span class="clean-breadcrumb">Customer Service</span><div class="clean-profile"><a href="/admin/cs">Muat ulang</a><form action="/admin/logout" method="post">@csrf<button class="secondary-button">Keluar</button></form></div></header>
 @if(session('notice'))<p role="status" class="notice">{{ session('notice') }}</p>@endif @foreach($errors->all() as $e)<p role="alert">{{ $e }}</p>@endforeach
 @if(!($inbox['ok']??false))<section class="panel"><h2>Inbox belum dapat dibuka</h2><p>Koneksi CS Original belum tersedia. Pengiriman otomatis tetap berjalan.</p><p><small>Kode: {{ $inbox['error']??'CS_UNAVAILABLE' }}</small></p><a href="/admin/cs">Muat ulang</a></section>
 @else

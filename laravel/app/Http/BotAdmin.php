@@ -36,14 +36,16 @@ final class BotAdmin{
  public function page(Request $r){
   PilotApp::guard();$tab=$r->query('menu','dashboard');
   if(in_array($tab,['materi','pengaturan'],true)&&PilotWeb::isSignedIn($r))return redirect('/superadmin?menu='.$tab);
-  abort_unless(is_string($tab)&&in_array($tab,['dashboard','member','transaksi','harga','rekening','qris','branding','bot'],true),404);
+  abort_unless(is_string($tab)&&in_array($tab,['dashboard','member','transaksi','harga','rekening','qris','branding','bot','cs'],true),404);
   $b=self::principal($r);if(!$b)return view('business.bot-admin-login');
   $original=$b['id']===self::ORIGINAL&&$b['kind']==='ORIGINAL';
   if($original&&$tab==='transaksi')return redirect('/admin/transfer');
-  $live=$original&&in_array($tab,['dashboard','member'],true)?self::call(['action'=>'admin_snapshot','page'=>$tab==='member'?max(1,min(1000,(int)$r->query('page',1))):0]):[];
+  if($original&&$tab==='cs')return redirect('/admin/cs');
+  $filter=$r->query('filter','all');abort_unless(is_string($filter)&&in_array($filter,['all','active','subscribed','paid'],true),422);
+  $live=$original?match($tab){'member'=>self::call(['action'=>'original_members','page'=>max(1,min(1000,(int)$r->query('page',1))),'filter'=>$filter]),'dashboard'=>self::call(['action'=>'admin_snapshot','page'=>0]),default=>[]}:[];
   $historical=$original&&$tab==='dashboard'?self::call(['action'=>'original_sales']):[];
   $brand=self::call(['action'=>'business_brand_get','id'=>$b['id']])['brand']??[];
-  return view('business.bot-admin',['business'=>$b,'brand'=>$brand,'tab'=>$tab,'original'=>$original,'live'=>$live,'historical'=>$historical,'super'=>PilotWeb::isSignedIn($r)]);
+  return view('business.bot-admin',['business'=>$b,'brand'=>$brand,'tab'=>$tab,'original'=>$original,'live'=>$live,'historical'=>$historical,'filter'=>$filter,'super'=>PilotWeb::isSignedIn($r)]);
  }
  public function login(Request $r){
   PilotApp::guard();$d=$r->validate(['email'=>'required|email|max:190','password'=>'required|string|max:72']);
@@ -59,7 +61,7 @@ final class BotAdmin{
    abort_unless(is_array($b)&&($b['kind']??null)==='PARTNER'&&($b['admin_enabled']??false)===true&&is_string($h)&&password_verify($pw,$h),403,'Email atau password tidak sesuai.');
    $r->session()->regenerate();$r->session()->put(['bp_partner_id'=>$b['id'],'bp_partner_sig'=>hash_hmac('sha256',$b['id'].':'.$b['admin_email'],$h)]);
   }
-  RateLimiter::clear($rate);$transfer=$r->session()->pull('bp_transfer_after_login',false)===true;return redirect($transfer&&self::originalSignedIn($r)?'/admin/transfer':'/admin');
+  RateLimiter::clear($rate);$transfer=$r->session()->pull('bp_transfer_after_login',false)===true;$cs=$r->session()->pull('bp_cs_after_login',false)===true;return redirect(self::originalSignedIn($r)?($cs?'/admin/cs':($transfer?'/admin/transfer':'/admin')):'/admin');
  }
  public function magicPage(){PilotApp::guard();return view('business.partner-magic');}
  public function magicRedeem(Request $r){

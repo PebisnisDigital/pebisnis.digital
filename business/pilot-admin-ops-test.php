@@ -109,7 +109,15 @@ try{
  $botPage=$botAdmin->page(req($botOnly))->render();
  ck(str_contains($botPage,'Admin Bot')&&str_contains($botPage,'Harga Produk')&&!str_contains($botPage,'Mitra Bisnis'),'bot admin dashboard uses own navigation');
  try{$botAdmin->partners(req($botOnly));throw new RuntimeException('bot admin opened platform partners');}catch(HttpExceptionInterface $e){ck($e->getStatusCode()===403,'bot admin denied platform partners');}
- try{$realCs->reply(req($botOnly,'POST',[]));throw new RuntimeException('bot admin opened platform CS');}catch(HttpExceptionInterface $e){ck($e->getStatusCode()===403,'bot admin denied central CS');}
+  $ownInbox=$realCs->page(req($botOnly));
+ ck($ownInbox instanceof \Illuminate\View\View&&$ownInbox->name()==='business.original-cs','Original bot admin can open own CS');
+ $otherTenant=new Store('other-tenant-test',new ArraySessionHandler(60));$otherTenant->start();$otherTenant->put('bp_partner_id','00000000-0000-0000-0000-000000000001');$otherTenant->put('bp_partner_sig','invalid');
+ try{$realCs->page(req($otherTenant));throw new RuntimeException('other tenant opened Original CS');}catch(HttpExceptionInterface $e){ck($e->getStatusCode()===403,'other tenant denied Original inbox');}
+ try{$realCs->reply(req($otherTenant,'POST',[]));throw new RuntimeException('other tenant replied Original CS');}catch(HttpExceptionInterface $e){ck($e->getStatusCode()===403,'other tenant denied Original reply');}
+ $memberFilter=\App\Http\FastWeb::call(['action'=>'original_members','page'=>1,'filter'=>'active']);
+ ck(($memberFilter['ok']??false)===true&&$memberFilter['filtered_total']===$memberFilter['subscribers'],'active subscriber filter verified');
+ ck(count(array_filter($memberFilter['rows']??[],fn($m)=>$m['subscription']!=='ACTIVE'))===0,'active subscriber rows scoped');
+ echo "BP_MITRA_CS_DASHBOARD_PASS\n";
  $partners=$botAdmin->partners(req($s))->render();
  ck(str_contains($partners,'Mitra Bisnis')&&str_contains($partners,'pebisnis_digital_bot'),'platform registry renders Original');
  try{$botAdmin->settings(req($anon,'POST',[]));throw new RuntimeException('anonymous settings accepted');}catch(HttpExceptionInterface $e){ck($e->getStatusCode()===403,'anonymous commercial settings denied');}
