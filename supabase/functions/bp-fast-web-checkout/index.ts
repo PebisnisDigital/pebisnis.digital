@@ -68,6 +68,13 @@ Deno.serve(async req=>{
     return json(200,{ok:true,read_only:true,id_matches:d.transaction_id===old.gateway_transaction_id,test_confirmed:d.is_test===true,has_amount:integer(d.amount)!==null,has_total:integer(d.total_amount)!==null,status:["pending","success","expired","failed","cancelled"].includes(d.status)?d.status:null});
    }catch(e){return json(503,{error:providerCode(e),read_only:true});}
   }
+  if(input.action==="admin_snapshot"){
+   const page=integer(input.page??0);
+   if(page===null||page>1000)return json(422,{error:"PAGE"});
+   const {data,error}=await db.rpc("bp_fast_admin_snapshot",{p_page:page});
+   if(error||!data?.ok)return json(503,{error:"ADMIN_SNAPSHOT_UNAVAILABLE"});
+   return json(200,data);
+  }
   if(input.action==="manual_list"){
    const {data,error}=await db.from("bp_fast_web_orders").select("id,buyer_name,transfer_bank,amount,state,mode,created_at,proof_received_at,reviewed_at,bank_verified_reference,reporting_class").eq("payment_method","TRANSFER").order("created_at",{ascending:false}).limit(100);
    return error?json(503,{error:"ORDER_READ"}):json(200,{ok:true,orders:data??[]});
