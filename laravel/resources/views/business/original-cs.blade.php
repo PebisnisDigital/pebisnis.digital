@@ -4,8 +4,8 @@
 @if(session('notice'))<p role="status" class="notice">{{ session('notice') }}</p>@endif @foreach($errors->all() as $e)<p role="alert">{{ $e }}</p>@endforeach
 @if(!($inbox['ok']??false))<section class="panel"><h2>Inbox belum dapat dibuka</h2><p>Koneksi CS Original belum tersedia. Pengiriman otomatis tetap berjalan.</p><p><small>Kode: {{ $inbox['error']??'CS_UNAVAILABLE' }}</small></p><a href="/admin/cs">Muat ulang</a></section>
 @else
-@php($selected=$inbox['thread']??null)
 @php
+$selected=$inbox['thread']??null;
 $all=collect($inbox['threads']??[]);
 $filter=$filter??'all';
 $filters=['all'=>'Semua','unread'=>'Belum dibaca','read'=>'Sudah dibaca','pending'=>'Belum dibalas','replied'=>'Sudah dibalas'];

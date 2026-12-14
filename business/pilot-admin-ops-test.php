@@ -116,4 +116,4 @@ try{
  }finally{\Illuminate\Support\Facades\Cache::forget('bp-fast-paid-'.hash('sha256',$fixtureCode));\Illuminate\Support\Facades\Cache::setDefaultDriver($cacheName);}
  ck([DB::table('bp_member')->count(),DB::table('bp_pilot_delivery')->count()]===$before,'actual pilot tables unchanged');
  echo 'BP_ADMIN_OPS_PASS '.json_encode(['synthetic_members'=>4,'actual_sent'=>0,'actual_payments'=>0,'live_locked'=>true,'checked_at'=>gmdate(DATE_ATOM)])."\n";
-}catch(\Throwable $e){echo 'BP_ADMIN_OPS_FAIL '.get_class($e).' '.($e instanceof \RuntimeException?$e->getMessage():'TEST_ERROR')."\n";exit(1);}finally{if(is_string($key))D::destroy($key);}
+}catch(\Throwable $e){$cause=$e;while($cause->getPrevious())$cause=$cause->getPrevious();echo 'BP_ADMIN_OPS_CAUSE '.get_class($cause).' '.basename($cause->getFile()).':'.$cause->getLine()."\n";echo 'BP_ADMIN_OPS_FAIL '.get_class($e).' '.($e instanceof \RuntimeException?$e->getMessage():'TEST_ERROR')."\n";exit(1);}finally{if(is_string($key))D::destroy($key);}
