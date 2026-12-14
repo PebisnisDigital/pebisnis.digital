@@ -14,6 +14,8 @@ return Application::configure(basePath: dirname(__DIR__))
     Route::post('/activate',[\App\Http\PilotWeb::class,'activate'])->middleware('throttle:5,1');
     Route::post('/login',[\App\Http\PilotWeb::class,'login'])->middleware('throttle:5,1');
     Route::post('/logout',[\App\Http\PilotWeb::class,'logout']);
+    Route::get('/admin/legacy-shadow',[\App\Http\PilotLegacyShadow::class,'page'])->middleware('throttle:20,1');
+    Route::post('/pilot/legacy-shadow/lookup',[\App\Http\PilotLegacyShadow::class,'lookup'])->middleware('throttle:15,1');
     Route::get('/admin/operasional',[\App\Http\PilotAdminOperations::class,'page'])->middleware('throttle:30,1');
     Route::post('/pilot/operasional/action',[\App\Http\PilotAdminOperations::class,'action'])->middleware('throttle:20,1');
     Route::get('/admin/demo-member',[\App\Http\PilotMemberLibrary::class,'demo'])->middleware('throttle:30,1')->name('bp.pilot.demo');

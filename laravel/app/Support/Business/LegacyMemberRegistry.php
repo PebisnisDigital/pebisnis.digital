@@ -43,6 +43,24 @@ final class LegacyMemberRegistry{
   $r=$s['snapshot']['members'][$uid]??null;if(!$r)return null;
   return array_intersect_key($r,array_flip(['telegram_user_id','source_status','contact_status','onboarding_status','status','payment','marketing_evidence','daily_consent','claimed_episodes','last_contiguous_claim','unmapped_claims']))+['orders'=>count($r['orders']),'claims'=>count($r['claims'])];
  });}
+ public function shadowRuntime(?string $uid=null,string $action='chat',?int $episode=null,bool $archive=false):array{return $this->locked(function()use($uid,$action,$episode,$archive){
+  $s=$this->load();if(!$s||!in_array($s['state'],['STAGED','CONFIRMED_HOLD'],true))return ['available'=>false,'live_locked'=>true];
+  $fresh=OperationalClearance::env('BP_SHADOW_EVIDENCE');$r=LegacyRuntimeBridge::build($s['snapshot'],$fresh,MigrationControl::evidence());
+  $effective=$r['snapshot'];$p=$uid===null?null:($r['plans'][$uid]??null);unset($r['plans'],$r['snapshot']);
+  $r['archive_verified']=false;
+  if($r['verified']){
+   $digest=hash('sha256',json_encode($effective,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE));$dir=$this->dir.'/backups';$path=$dir.'/'.$digest.'.shadow.enc';$receipt=$dir.'/'.$digest.'.shadow-receipt.enc';
+   try{
+    if($archive){
+     if(!is_dir($dir)||is_link($dir)||is_link($path)||is_link($receipt))throw new \RuntimeException('SHADOW_PATH');
+     if(!is_file($path)){$raw=Crypt::encryptString(json_encode(['digest'=>$digest,'snapshot'=>$effective],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE));$tmp=$path.'.tmp';if(is_link($tmp)||file_put_contents($tmp,$raw,LOCK_EX)!==strlen($raw)||!chmod($tmp,0600)||!rename($tmp,$path))throw new \RuntimeException('SHADOW_ARCHIVE');}
+     $remote=RegistryOffVolumeBackup::archive(file_get_contents($path),$digest,$effective);$raw=Crypt::encryptString(json_encode($remote,JSON_THROW_ON_ERROR));$tmp=$receipt.'.tmp';if(is_link($tmp)||file_put_contents($tmp,$raw,LOCK_EX)!==strlen($raw)||!chmod($tmp,0600)||!rename($tmp,$receipt))throw new \RuntimeException('SHADOW_RECEIPT');
+    }
+    if(is_file($path)&&is_file($receipt)&&!is_link($path)&&!is_link($receipt)){$v=json_decode(Crypt::decryptString(file_get_contents($receipt)),true,16,JSON_THROW_ON_ERROR);$r['archive_verified']=($v['verified']??false)===true&&hash_equals((string)$v['cipher_sha256'],hash_file('sha256',$path))&&RegistryOffVolumeBackup::verifyBytes(file_get_contents($path),$digest,$effective);}
+   }catch(\Throwable){}
+  }
+  $r['registry_state']=$s['state'];$r['member']=$p;$r['simulation']=$uid===null?null:LegacyRuntimeBridge::decide($p,$action,$episode);return $r;
+ });}
  public function controlCenter(?string $uid=null,?int $episode=null):array{return $this->locked(function()use($uid,$episode){
   $s=$this->load();if(!$s||!in_array($s['state'],['STAGED','CONFIRMED_HOLD'],true))return ['available'=>false];
   $result=MigrationControl::build($s['snapshot'],MigrationControl::evidence());$plan=$uid!==null?($result['plans'][$uid]??null):null;unset($result['plans']);
