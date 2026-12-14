@@ -68,5 +68,21 @@ final class LegacyMemberRegistry{
   $s=$this->load();if(!$s||!in_array($s['state'],['STAGED','CONFIRMED_HOLD'],true))return ['available'=>false,'cutover'=>'LOCKED'];
   return ['available'=>true,'registry_state'=>$s['state']]+CutoverRehearsal::report($s['snapshot'],CutoverRehearsal::evidence(),$this->backupLocked($s,$createBackup));
  });}
+ public function finalReadiness(bool $archive=false):array{return $this->locked(function()use($archive){
+  $s=$this->load();if(!$s||!in_array($s['state'],['STAGED','CONFIRMED_HOLD'],true))return ['available'=>false,'cutover'=>'LOCKED'];
+  $backup=$this->backupLocked($s,$archive);$e=CutoverRehearsal::evidence();$cutover=CutoverRehearsal::report($s['snapshot'],$e,$backup);
+  $dir=$this->dir.'/backups';$path=$dir.'/'.$s['digest'].'.enc';$receipt=$dir.'/'.$s['digest'].'.remote-receipt.enc';
+  $remote=['verified'=>false,'remote_restore_rehearsed'=>false,'error'=>'NOT_VERIFIED','recovery_key_escrow_verified'=>false];
+  if($archive&&($backup['verified']??false)){
+   try{
+    $remote=RegistryOffVolumeBackup::archive(file_get_contents($path),$s['digest'],$s['snapshot']);
+    $body=Crypt::encryptString(json_encode($remote,JSON_THROW_ON_ERROR));$tmp=$receipt.'.tmp';
+    if(is_link($receipt)||is_link($tmp)||file_put_contents($tmp,$body,LOCK_EX)!==strlen($body)||!chmod($tmp,0600)||!rename($tmp,$receipt))throw new \RuntimeException('BACKUP_RECEIPT');
+   }catch(\Throwable $x){$msg=$x->getMessage();$remote=['verified'=>false,'remote_restore_rehearsed'=>false,'error'=>preg_match('/^BACKUP_[A-Z0-9_]+$/D',$msg)?$msg:'BACKUP_FAILED','recovery_key_escrow_verified'=>false];}
+  }elseif(is_file($receipt)&&!is_link($receipt)&&is_file($path)){
+   try{$saved=json_decode(Crypt::decryptString(file_get_contents($receipt)),true,16,JSON_THROW_ON_ERROR);if(($saved['verified']??false)&&hash_equals((string)$saved['cipher_sha256'],hash_file('sha256',$path)))$remote=$saved;}catch(\Throwable){}
+  }
+  return ['available'=>true]+FinalCutoverReadiness::build($cutover,$e,$remote);
+ });}
  public function simulate(array $u):array{return $this->locked(function()use($u){$s=$this->load();if(!$s||$s['state']!=='CONFIRMED_HOLD')return ['result'=>'NOT_CONFIRMED'];return LegacyMemberSnapshot::resolve($s['snapshot'],$u);});}
 }
