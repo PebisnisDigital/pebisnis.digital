@@ -48,5 +48,25 @@ final class LegacyMemberRegistry{
   $result=MigrationControl::build($s['snapshot'],MigrationControl::evidence());$plan=$uid!==null?($result['plans'][$uid]??null):null;unset($result['plans']);
   return ['available'=>true,'state'=>$s['state'],'member'=>$plan,'simulation'=>$plan?MigrationControl::simulate($plan,$episode):null]+$result;
  });}
+ private function backupLocked(array $s,bool $create):array{
+  $digest=$s['digest']??'';if(!is_string($digest)||!preg_match('/^[a-f0-9]{64}$/D',$digest))return ['verified'=>false,'restore_rehearsed'=>false];
+  $dir=$this->dir.'/backups';if(is_link($dir))throw new \RuntimeException('Backup directory refused.');
+  if(!is_dir($dir)){if(!$create)return ['verified'=>false,'restore_rehearsed'=>false];if(!mkdir($dir,0700))throw new \RuntimeException('Backup directory unavailable.');}
+  $path=$dir.'/'.$digest.'.enc';$source=$this->dir.'/registry.enc';if(is_link($path)||is_link($source))throw new \RuntimeException('Backup symlink refused.');
+  if(!is_file($path)){
+   if(!$create)return ['verified'=>false,'restore_rehearsed'=>false];
+   $raw=file_get_contents($source);if(!is_string($raw)||strlen($raw)===0||disk_free_space($dir)<strlen($raw)*3+1048576)throw new \RuntimeException('Backup capacity insufficient.');
+   $tmp=$dir.'/.tmp-'.bin2hex(random_bytes(8));try{if(file_put_contents($tmp,$raw,LOCK_EX)!==strlen($raw)||!chmod($tmp,0600)||!rename($tmp,$path))throw new \RuntimeException('Backup persistence failed.');}finally{if(is_file($tmp))@unlink($tmp);}
+  }
+  $raw=file_get_contents($path);$restored=json_decode(Crypt::decryptString($raw),true,32,JSON_THROW_ON_ERROR);
+  $check=hash('sha256',json_encode($restored['snapshot']??null,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE));
+  $ok=hash_equals($digest,$check)&&hash_equals($digest,(string)($restored['digest']??''))&&($restored['snapshot']??null)===$s['snapshot']&&((fileperms($path)&0777)===0600);
+  // Restore rehearsal decrypts independently; it never replaces the active registry.
+  return ['verified'=>$ok,'restore_rehearsed'=>$ok,'bytes'=>strlen($raw),'scope'=>'SAME_PRIVATE_VOLUME','offsite_verified'=>false];
+ }
+ public function cutoverReport(bool $createBackup=false):array{return $this->locked(function()use($createBackup){
+  $s=$this->load();if(!$s||!in_array($s['state'],['STAGED','CONFIRMED_HOLD'],true))return ['available'=>false,'cutover'=>'LOCKED'];
+  return ['available'=>true,'registry_state'=>$s['state']]+CutoverRehearsal::report($s['snapshot'],CutoverRehearsal::evidence(),$this->backupLocked($s,$createBackup));
+ });}
  public function simulate(array $u):array{return $this->locked(function()use($u){$s=$this->load();if(!$s||$s['state']!=='CONFIRMED_HOLD')return ['result'=>'NOT_CONFIRMED'];return LegacyMemberSnapshot::resolve($s['snapshot'],$u);});}
 }

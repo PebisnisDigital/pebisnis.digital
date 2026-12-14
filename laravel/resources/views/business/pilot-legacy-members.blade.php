@@ -1,4 +1,17 @@
 <!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Migrasi Member | PEBISNIS.DIGITAL</title><link rel="stylesheet" href="/admin.css"><link rel="stylesheet" href="/business.css"></head><body><main class="workspace"><header class="topbar"><a href="/admin">Kembali ke Pilot</a><strong>LIVE OFF</strong></header><section class="panel"><h1>Migration Control Center</h1><p>Registri privat terenkripsi. Tidak membuat member aktif, invoice, Magic Link, atau mengirim pesan. Webhook Original tetap.</p>@if(session('legacy_import_result'))<p role="status"><strong>{{ session('legacy_import_result') }}</strong></p>@endif <p>Status: {{ $status['state'] }} · Snapshot {{ $status['snapshot_at']??'—' }}</p>@foreach($errors->all() as $error)<p>{{ $error }}</p>@endforeach @if(!$ready)<p>Menunggu 365 materi COMPLETE dan pilot terkunci.</p>@endif @foreach($status['counts'] as $key=>$count)<p>{{ $key }}: {{ $count }}</p>@endforeach</section>
+@if($cutover['available']??false)
+<section class="panel"><h2>24B.7 — Cutover &amp; Rollback Rehearsal</h2><p><strong>EMERGENCY HOLD · LIVE LOCKED</strong> — simulator tidak dapat mengubah webhook, mengirim pesan, atau mengaktifkan pembayaran.</p>
+<p>Audit Original: {{ $cutover['observed_at']??'Belum ada' }} · {{ $cutover['source_match']?'Fingerprint cocok':'Fingerprint tidak cocok — HOLD' }} · {{ $cutover['fresh_at_check']?'Snapshot berumur maksimal 15 menit':'Snapshot perlu audit ulang' }}. Ini bukti snapshot, bukan koneksi live.</p>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px">
+@foreach(['member_count_delta'=>'Delta member','claim_count_delta'=>'Delta klaim','order_count_delta'=>'Delta transaksi','paid_members_protected'=>'Pembeli dilindungi'] as $k=>$label)<div><small>{{ $label }}</small><h2>{{ $cutover[$k]??'—' }}</h2></div>@endforeach
+@foreach(['jobs_dead'=>'DEAD — karantina','pending_delete'=>'Penghapusan milik Original','updates_pending'=>'Update perlu review','running_or_leased'=>'Job berjalan/lease','valid_link_orders'=>'Magic link valid saat audit'] as $k=>$label)<div><small>{{ $label }}</small><h2>{{ $cutover['operations'][$k]??'—' }}</h2></div>@endforeach
+</div>
+<p>Backup registry: <strong>{{ $cutover['backup']['verified']?'VERIFIED':'HOLD' }}</strong> · restore rehearsal: {{ $cutover['backup']['restore_rehearsed']?'PASS':'HOLD' }}. Salinan terenkripsi pada volume privat yang sama, belum offsite.</p>
+<p>Chat lama tanpa START: {{ $cutover['identity']['known_hold'] }} dikenal dan HOLD; {{ $cutover['identity']['blocked'] }} tetap diblokir. Ini simulasi identitas, belum uji webhook asli.</p>
+<p>Job DEAD tidak direplay; penghapusan tertunda tetap milik Original; update tertunda direview manual; magic link Original tidak diganti.</p>
+@foreach($cutover['checks'] as $k=>$ok)<p>{{ $k }}: <strong>{{ $ok?'PASS':'FAIL' }}</strong></p>@endforeach
+<p>Cutover nyata terkunci hingga backup offsite, delta final, drain job, review update, paritas akses, verifikasi webhook dan persetujuan operator terpenuhi.</p>
+</section>@endif
 @if($center['available']??false)
 <section class="panel"><h2>Rekonsiliasi privat 24B.6</h2>
 <p><strong>{{ $center['verified']?'SOURCE MATCH — HOLD':'SOURCE MISMATCH — HOLD' }}</strong> · Data sumber {{ $center['observed_at']??'belum cocok' }}</p>
