@@ -45,7 +45,7 @@ final class LegacyMemberRegistry{
  });}
  public function shadowRuntime(?string $uid=null,string $action='chat',?int $episode=null,bool $archive=false):array{return $this->locked(function()use($uid,$action,$episode,$archive){
   $s=$this->load();if(!$s||!in_array($s['state'],['STAGED','CONFIRMED_HOLD'],true))return ['available'=>false,'live_locked'=>true];
-  $fresh=OperationalClearance::env('BP_SHADOW_EVIDENCE');$r=LegacyRuntimeBridge::build($s['snapshot'],$fresh,MigrationControl::evidence());
+  $fresh=OperationalClearance::env('BP_SHADOW_EVIDENCE');if(getenv('BP_CLEARANCE19_CANDIDATE')!==false){[$fresh,$delta]=$this->clearanceEvidence();$fresh['delta']=$delta['claims']??[];}$r=LegacyRuntimeBridge::build($s['snapshot'],$fresh,MigrationControl::evidence());
   $effective=$r['snapshot'];$p=$uid===null?null:($r['plans'][$uid]??null);unset($r['plans'],$r['snapshot']);
   $r['archive_verified']=false;
   if($r['verified']){
@@ -86,6 +86,15 @@ final class LegacyMemberRegistry{
   $s=$this->load();if(!$s||!in_array($s['state'],['STAGED','CONFIRMED_HOLD'],true))return ['available'=>false,'cutover'=>'LOCKED'];
   return ['available'=>true,'registry_state'=>$s['state']]+CutoverRehearsal::report($s['snapshot'],CutoverRehearsal::evidence(),$this->backupLocked($s,$createBackup));
  });}
+ private function clearanceEvidence():array{
+  // The candidate is separate from the operator-approved baseline. Invalid or stale evidence cannot activate transport.
+  if(getenv('BP_CLEARANCE19_CANDIDATE')!==false){
+   $fresh=OperationalClearance::env('BP_CLEARANCE19_CANDIDATE');$delta=OperationalClearance::env('BP_CLEARANCE19_DELTA');$sup=OperationalClearance::env('BP_CLEARANCE19_SUPPLEMENT');
+   $fresh['scheduler']=$sup['scheduler']??null;
+   return [$fresh,$delta];
+  }
+  return [OperationalClearance::env('BP_OPERATIONAL_CLEARANCE_EVIDENCE'),OperationalClearance::env('BP_OPERATIONAL_DELTA')];
+ }
  public function finalReadiness(bool $archive=false):array{return $this->locked(function()use($archive){
   $s=$this->load();if(!$s||!in_array($s['state'],['STAGED','CONFIRMED_HOLD'],true))return ['available'=>false,'cutover'=>'LOCKED'];
   $backup=$this->backupLocked($s,$archive);$e=CutoverRehearsal::evidence();$cutover=CutoverRehearsal::report($s['snapshot'],$e,$backup);
@@ -100,8 +109,8 @@ final class LegacyMemberRegistry{
   }elseif(is_file($receipt)&&!is_link($receipt)&&is_file($path)){
    try{$saved=json_decode(Crypt::decryptString(file_get_contents($receipt)),true,16,JSON_THROW_ON_ERROR);if(($saved['verified']??false)&&hash_equals((string)$saved['cipher_sha256'],hash_file('sha256',$path)))$remote=$saved;}catch(\Throwable){}
   }
-  $fresh=OperationalClearance::env('BP_OPERATIONAL_CLEARANCE_EVIDENCE');
-  $detail=OperationalClearance::env('BP_UPDATE_REVIEW_DETAIL');$delta=OperationalClearance::env('BP_OPERATIONAL_DELTA');
+  [$fresh,$delta]=$this->clearanceEvidence();
+  $detail=OperationalClearance::env('BP_UPDATE_REVIEW_DETAIL');
   $ops=OperationalClearance::summary($s['snapshot'],$e,$fresh,$detail,$this->readReview($s),$delta);
   $effective=$ops['snapshot'];unset($ops['snapshot']);
   // Separate encrypted delta snapshot: immutable base and operator backup stay intact.
@@ -120,7 +129,7 @@ final class LegacyMemberRegistry{
   $review=$this->readReview($s);$latestDigest=hash('sha256',json_encode($effective,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE));$rr=$review['final_recovery_receipt']??[];
   $ops['latest_independent_recovery']=($ops['source_delta_verified']??false)&&(($ops['base_recovery_verified']&&$ops['delta_claims']===0)||(($rr['verified']??false)===true&&($rr['operator_attested_external_copy']??false)===true&&($rr['app_key_exported']??true)===false&&hash_equals($latestDigest,(string)($rr['snapshot_digest']??''))));
   $ops['final_recovery_ready']=($ops['source_delta_verified']??false)&&(($ops['delta_claims']===0&&($backup['verified']??false))||$ops['delta_archive_verified']);
-  $ops['supplemental_source']=OperationalClearance::env('BP_FINAL_SOURCE_AUDIT');$ops['registry_confirmed']=$s['state']==='CONFIRMED_HOLD';
+  $ops['supplemental_source']=OperationalClearance::env('BP_FINAL_SOURCE_AUDIT');$ops['clearance19']=OperationalClearance::env('BP_CLEARANCE19_SUPPLEMENT');$ops['registry_confirmed']=$s['state']==='CONFIRMED_HOLD';
   $latestCutover=CutoverRehearsal::report($effective,$fresh,$backup);
   return ['available'=>true]+FinalCutoverReadiness::build($latestCutover,$fresh,$remote,$ops);
  });}
@@ -143,7 +152,7 @@ final class LegacyMemberRegistry{
  public function recoveryExport(string $pass):string{return $this->locked(function()use($pass){$s=$this->load();if(!$s||!in_array($s['state'],['STAGED','CONFIRMED_HOLD'],true))throw new \InvalidArgumentException('Registry tidak tersedia.');$data=['version'=>1,'digest'=>$s['digest'],'snapshot'=>$s['snapshot']];$raw=RegistryRecoveryPackage::seal($data,$pass);if(RegistryRecoveryPackage::open($raw,$pass)!==$data)throw new \RuntimeException('Recovery roundtrip failed');return $raw;});}
  public function recoveryVerify(string $raw,string $pass):void{$this->locked(function()use($raw,$pass){$s=$this->load();if(!$s||!in_array($s['state'],['STAGED','CONFIRMED_HOLD'],true))throw new \InvalidArgumentException('Registry tidak tersedia.');$x=RegistryRecoveryPackage::open($raw,$pass);if(($x['version']??null)!==1||($x['digest']??null)!==$s['digest']||($x['snapshot']??null)!==$s['snapshot'])throw new \InvalidArgumentException('Paket berbeda dari registry aktif.');$r=$this->readReview($s);$r['recovery_receipt']=['verified'=>true,'operator_attested_external_copy'=>true,'checked_at'=>gmdate(DATE_ATOM),'archive_sha256'=>hash('sha256',$raw),'app_key_exported'=>false];$this->writeReview($s,$r);});}
  private function finalRecoveryData(array $s):array{
-  $fresh=OperationalClearance::env('BP_OPERATIONAL_CLEARANCE_EVIDENCE');$delta=OperationalClearance::env('BP_OPERATIONAL_DELTA');$d=OperationalClearance::delta($s['snapshot'],$fresh,$delta);
+  [$fresh,$delta]=$this->clearanceEvidence();$d=OperationalClearance::delta($s['snapshot'],$fresh,$delta);
   if(!$d['verified'])throw new \InvalidArgumentException('Delta tidak cocok.');
   $snapshot=$d['snapshot'];$digest=hash('sha256',json_encode($snapshot,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE));$path=$this->dir.'/backups/'.$digest.($d['count']?'.delta.enc':'.enc');$receipt=$this->dir.'/backups/'.$digest.($d['count']?'.delta-receipt.enc':'.remote-receipt.enc');
   if(!is_file($path)||!is_file($receipt)||is_link($path)||is_link($receipt))throw new \InvalidArgumentException('Arsip terbaru belum diverifikasi.');
