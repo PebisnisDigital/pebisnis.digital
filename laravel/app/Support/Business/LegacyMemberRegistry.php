@@ -38,6 +38,15 @@ final class LegacyMemberRegistry{
   // Replace encrypted registry with a tombstone; no production member or entitlement ever written.
   unset($s['snapshot']);$s['state']='ROLLED_BACK';$this->save($s);return $this->info($s);
  });}
+ // Read-only admin projection: never return orders, proofs, tokens or raw snapshot.
+ public function adminPage(int $page):array{return $this->locked(function()use($page){
+  $s=$this->load();$state=$s['state']??'EMPTY';$rows=[];$total=0;
+  if($s&&in_array($state,['STAGED','CONFIRMED_HOLD'],true)){
+   $members=$s['snapshot']['members'];$total=count($members);$pages=max(1,(int)ceil($total/30));$page=max(1,min($page,$pages));
+   foreach(array_slice($members,($page-1)*30,30,true) as $m)$rows[]=array_intersect_key($m,array_flip(['telegram_user_id','status','payment','marketing_evidence','daily_consent','last_contiguous_claim']));
+  }
+  $pages=max(1,(int)ceil($total/30));return ['rows'=>$rows,'total'=>$total,'page'=>max(1,min($page,$pages)),'pages'=>$pages,'state'=>$state];
+ });}
  public function previewMember(string $uid):?array{return $this->locked(function()use($uid){
   $s=$this->load();if(!$s||!in_array($s['state'],['STAGED','CONFIRMED_HOLD'],true))return null;
   $r=$s['snapshot']['members'][$uid]??null;if(!$r)return null;

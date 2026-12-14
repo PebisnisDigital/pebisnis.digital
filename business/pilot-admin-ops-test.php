@@ -10,6 +10,11 @@ $a=DB::table('bp_admin_account')->where('id',1)->first();$s=new Store('ops-test'
 try{
  try{$c->page(req($s));throw new RuntimeException('anonymous accepted');}catch(HttpExceptionInterface $e){ck($e->getStatusCode()===403,'anonymous admin denied');}
  $s->put('pilot_admin',hash_hmac('sha256',$a->email,$a->password_hash));$v=$c->page(req($s));$key=$s->get('pilot_ops_key');$html=$v->render();ck(str_contains($html,'Inbox Percakapan Bot')&&str_contains($html,'Emergency Stop')&&str_contains($html,'Transaksi')&&count($v->getData()['s']['members'])===4,'integrated dashboard renders four synthetic members');
+ $super=new \App\Http\PilotWeb();$anon=new Store('super-anon',new ArraySessionHandler(60));$anon->start();ck($super->page(req($anon))->name()==='business.pilot-login','superadmin anonymous gets login');
+ $data=$super->page(req($s))->getData();ck($data['tab']==='dashboard'&&$data['inventory']['episodes']===365,'superadmin reads actual catalog count');
+ $data=$super->page(req($s,'GET',['menu'=>'materi']))->getData();ck($data['episodes']->total()===365&&$data['episodes']->count()===30,'superadmin actual catalog paginated');
+ $data=$super->page(req($s,'GET',['menu'=>'member']))->getData();$expected=in_array($data['registryStatus']['state'],['STAGED','CONFIRMED_HOLD'],true)?($data['registryStatus']['counts']['members']??0):0;ck($data['memberPage']['total']===$expected&&count($data['memberPage']['rows'])<=30,'superadmin reads registry without activating members');
+ $data=$super->page(req($s,'GET',['menu'=>'pengaturan']))->getData();ck($data['tab']==='pengaturan'&&!$data['sendEnabled'],'superadmin settings remains locked');
  $do=function(string $action,array $d=[])use($c,$s){$nonce=$s->get('pilot_ops_nonce');$r=$c->action(req($s,'POST',['action'=>$action,'nonce'=>$nonce,'confirm'=>'1']+$d));ck($r->getStatusCode()===302,'action '.$action.' redirects');return $c->page(req($s))->getData();};
  $v=$do('reply',['slot'=>0,'text'=>'Silakan buka materi berikutnya.']);ck(count($v['s']['inbox'][D::uid(0)]['messages'])===2,'reply stored in inbox');
  $v=$do('close',['slot'=>0]);ck($v['s']['inbox'][D::uid(0)]['state']==='RESOLVED','resolve conversation');
