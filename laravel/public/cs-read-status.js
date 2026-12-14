@@ -6,7 +6,7 @@ let current=root.dataset.currentThread||"", epoch=0, navigation=null, sending=fa
 let activeFilter=new URL(location.href).searchParams.get("filter")||"all";
 const validFilters=new Set(["all","unread","read","pending","replied"]);
 if(!validFilters.has(activeFilter))activeFilter="all";
-const cache=new Map(), drafts=new Map(), readPending=new Set(), prefetching=new Map();
+const cache=new Map(), drafts=new Map(), readPending=new Set();
 const notice=()=>document.querySelector("[data-cs-notice]");
 function status(t){const n=notice();if(n)n.textContent=t;}
 function route(thread="",filter=activeFilter){const u=new URL("/admin/cs",location.origin);u.searchParams.set("filter",filter);if(thread)u.searchParams.set("thread",thread);return u;}
@@ -46,10 +46,11 @@ function remember(id,section){
 function mount(section,id){
  const prev=root.querySelector(".tg-conversation");
  if(!prev||!section)return;
+ const oldHistory=prev.querySelector('.tg-chat-history');const same=current===id&&!!oldHistory;const fromBottom=same?oldHistory.scrollHeight-oldHistory.scrollTop-oldHistory.clientHeight:0;
  prev.replaceWith(section.cloneNode(true));current=id;root.dataset.currentThread=id;
  windowEl.classList.toggle("tg-has-thread",!!id);windowEl.classList.toggle("tg-no-thread",!id);
  for(const input of root.querySelectorAll('.tg-conversation input[name="filter"]'))input.value=activeFilter;
- const history=root.querySelector(".tg-chat-history");if(history)history.scrollTop=history.scrollHeight;
+ const history=root.querySelector(".tg-chat-history");if(history)history.scrollTop=same&&fromBottom>50?Math.max(0,history.scrollHeight-history.clientHeight-fromBottom):history.scrollHeight;
  restoreDraft();filterRows();if(document.visibilityState==="visible")markRead();
 }
 function placeholder(id){
