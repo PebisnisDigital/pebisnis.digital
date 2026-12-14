@@ -9,6 +9,7 @@ final class PilotWeb{
  private static function email():string{$v=strtolower(trim((string)getenv('BUSINESS_ADMIN_EMAIL')));abort_unless(filter_var($v,FILTER_VALIDATE_EMAIL),503);return $v;}
  private static function authed(Request $r):bool{$a=self::row();return $a!==null&&$a->activated_at!==null&&$a->email===self::email()&&is_string($a->password_hash)&&is_string($r->session()->get('pilot_admin'))&&hash_equals(hash_hmac('sha256',$a->email,$a->password_hash),$r->session()->get('pilot_admin'));}
  private static function guard(Request $r):void{abort_unless(self::authed($r),403);}
+ public static function bridgePrincipal(Request $r):string{self::guard($r);abort_unless(getenv('BUSINESS_SEND_LIVE')==='0'&&getenv('BUSINESS_PAYMENT_LIVE')==='0'&&getenv('BP_PILOT_SEND_FREE')==='0',409);return self::email();}
  private static function setupReady():bool{$code=(string)getenv('BP_PILOT_SETUP_CODE');$until=strtotime((string)getenv('BP_PILOT_SETUP_EXPIRES'));return strlen($code)>=32&&strlen($code)<=128&&$until!==false&&$until>time()&&$until<=time()+86400;}
  public function page(Request $r){
   $a=self::row();if(!self::authed($r))return view('business.pilot-login',['activated'=>$a->activated_at!==null,'setup'=>self::setupReady(),'email'=>self::email()]);

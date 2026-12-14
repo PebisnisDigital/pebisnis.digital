@@ -12,6 +12,7 @@ return Application::configure(basePath: dirname(__DIR__))
    Route::middleware('web')->group(function(){
     Route::get('/',[\App\Http\ReleaseLanding::class,'page'])->name('bp.pilot.release');
     Route::get('/admin',[\App\Http\PilotWeb::class,'page']);
+    Route::match(['GET','POST'],'/admin/modul/{path?}',[\App\Http\SuperadminGateway::class,'page'])->where('path','[a-zA-Z0-9/-]+')->middleware('throttle:120,1,superadmin-gateway')->name('bp.pilot.gateway')->block(30,10);
     Route::post('/activate',[\App\Http\PilotWeb::class,'activate'])->middleware('throttle:5,1');
     Route::post('/login',[\App\Http\PilotWeb::class,'login'])->middleware('throttle:5,1');
     Route::post('/logout',[\App\Http\PilotWeb::class,'logout']);

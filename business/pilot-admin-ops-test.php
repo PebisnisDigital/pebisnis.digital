@@ -13,8 +13,23 @@ try{
  $super=new \App\Http\PilotWeb();$anon=new Store('super-anon',new ArraySessionHandler(60));$anon->start();ck($super->page(req($anon))->name()==='business.pilot-login','superadmin anonymous gets login');
  $data=$super->page(req($s))->getData();ck($data['tab']==='dashboard'&&$data['inventory']['episodes']===365,'superadmin reads actual catalog count');
  $data=$super->page(req($s,'GET',['menu'=>'materi']))->getData();ck($data['episodes']->total()===365&&$data['episodes']->count()===30,'superadmin actual catalog paginated');
- $data=$super->page(req($s,'GET',['menu'=>'member']))->getData();$expected=in_array($data['registryStatus']['state'],['STAGED','CONFIRMED_HOLD'],true)?($data['registryStatus']['counts']['members']??0):0;ck($data['memberPage']['total']===$expected&&count($data['memberPage']['rows'])<=30,'superadmin reads registry without activating members');
+ $data=$super->page(req($s,'GET',['menu'=>'member']))->getData();$expected=in_array($data['registryStatus']['state'],['STAGED','CONFIRMED_HOLD'],true)?($data['registryStatus']['counts']['members']??0):0;ck($data['memberPage']['total']===$expected&&count($data['memberPage']['rows'])<=30,'superadmin reads registry without activating members');echo 'BP_SUPERADMIN_ACTUAL_REGISTRY '.json_encode(['members'=>$expected,'state'=>$data['registryStatus']['state']])."\n";
  $data=$super->page(req($s,'GET',['menu'=>'pengaturan']))->getData();ck($data['tab']==='pengaturan'&&!$data['sendEnabled'],'superadmin settings remains locked');
+ if(getenv('BP_SUPERADMIN_BRIDGE_KEY')!==false){
+  $gw=new \App\Http\SuperadminGateway();
+  try{$gw->page(req($anon));throw new RuntimeException('anonymous gateway accepted');}catch(HttpExceptionInterface $e){ck($e->getStatusCode()===403,'one admin anonymous denied');}
+  try{$gw->page(req($s,'POST',['_token'=>$s->token()]),'bot/connect');throw new RuntimeException('webhook path accepted');}catch(HttpExceptionInterface $e){ck($e->getStatusCode()===403,'one admin webhook changes fenced');}
+  try{$gw->page(req($s,'POST',['_token'=>'wrong']),'mitra');throw new RuntimeException('bad csrf accepted');}catch(HttpExceptionInterface $e){ck($e->getStatusCode()===419,'one admin csrf denied');}
+  ck(\App\Http\SuperadminGateway::link('https://pebisnis-v3-web-staging.up.railway.app/admin?menu=mitra')==='/admin/modul?menu=mitra'&&\App\Http\SuperadminGateway::link('https://other.example/admin')===null,'one admin redirect origin fenced');
+  foreach(['dashboard','saya','mitra','tambah','bot','lisensi','member','transaksi','cs','kalender','broadcast','followup','statistik','pembayaran'] as $menu){
+   $resp=$gw->page(req($s,'GET',['menu'=>$menu]));$markup=$resp->getContent();
+   ck($resp->getStatusCode()===200&&str_contains($markup,'Dashboard Superadmin')&&!str_contains($markup,'action="https://pebisnis-v3-web-staging.up.railway.app/admin'),'one admin module '.$menu);
+  }
+  $resp=$gw->page(req($s),'analytics');ck($resp->getStatusCode()===200,'one admin analytics');
+  $resp=$gw->page(req($s),'bank-materi');ck($resp->getStatusCode()===200,'one admin content module');
+  $resp=$gw->page(req($s,'POST',['_token'=>$s->token()]),'mitra');ck($resp->getStatusCode()===303,'one admin form validation and redirect');
+  $s->forget('bp_gateway_state');
+ }
  $do=function(string $action,array $d=[])use($c,$s){$nonce=$s->get('pilot_ops_nonce');$r=$c->action(req($s,'POST',['action'=>$action,'nonce'=>$nonce,'confirm'=>'1']+$d));ck($r->getStatusCode()===302,'action '.$action.' redirects');return $c->page(req($s))->getData();};
  $v=$do('reply',['slot'=>0,'text'=>'Silakan buka materi berikutnya.']);ck(count($v['s']['inbox'][D::uid(0)]['messages'])===2,'reply stored in inbox');
  $v=$do('close',['slot'=>0]);ck($v['s']['inbox'][D::uid(0)]['state']==='RESOLVED','resolve conversation');
