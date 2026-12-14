@@ -42,3 +42,5 @@
 .clean-admin .tg-write-row .tg-send{flex:none;min-width:47px;min-height:47px;width:47px;height:47px;padding:12px;border-radius:50%;background:var(--tg-blue);color:white;display:grid;place-items:center}.tg-send svg{width:22px;height:22px}.tg-mode{display:block;color:var(--tg-muted);font-size:10px;margin-top:5px}
 .tg-template-manager{margin:14px 2px 0;color:var(--tg-muted);font-size:12px}.tg-template-manager .panel{margin-top:10px}
 @media(max-width:760px){.tg-chat-window{grid-template-columns:1fr;height:clamp(500px,calc(100dvh - 155px),740px);min-height:500px}.tg-has-thread .tg-inbox,.tg-no-thread .tg-conversation{display:none}.tg-inbox{border-right:0!important}.clean-admin .tg-mobile-back{display:inline-block}.tg-chat-header{padding:11px}.tg-chat-history{padding:14px}.tg-bubble{max-width:90%}.tg-composer{padding:8px 10px}.tg-thread-list{flex:1}.tg-chat-window{border-radius:14px}}
+
+.clean-admin .tg-inbox-head{display:flex;align-items:center;justify-content:space-between;gap:8px}.clean-admin .tg-inbox{position:static;border-radius:0;padding:0;max-height:none;min-height:0}.tg-bubble .message-text{white-space:pre-wrap;overflow-wrap:anywhere}

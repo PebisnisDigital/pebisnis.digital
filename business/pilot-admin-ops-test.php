@@ -13,7 +13,22 @@ try{
  $super=new \App\Http\PilotWeb();$anon=new Store('super-anon',new ArraySessionHandler(60));$anon->start();ck($super->page(req($anon))->name()==='business.pilot-login','superadmin anonymous gets login');
  \Illuminate\Support\Facades\View::share('errors',new \Illuminate\Support\ViewErrorBag());
  $clean=$super->page(req($s))->render();ck(str_contains($clean,'superadmin-clean.css')&&str_contains($clean,'clean-welcome')&&str_contains($clean,'Aksi cepat')&&!str_contains($clean,'Migration Control Center'),'clean dashboard renders without technical clutter');
- // CS external diagnostics postponed for Fast Launch; existing simulation tests remain.
+ // Live CS diagnostics: no actual send, provider status and unknown recipient only.
+ $realCs=new \App\Http\OriginalCs();$anonCs=$realCs->page(req($anon));
+ ck($anonCs->getStatusCode()===302&&$anon->pull('bp_cs_after_login')===true,'anonymous CS GET redirects to login');
+ try{$realCs->reply(req($anon,'POST',[]));throw new RuntimeException('anonymous CS reply accepted');}catch(HttpExceptionInterface $e){ck($e->getStatusCode()===403,'anonymous CS reply denied');}
+ $in=\App\Http\OriginalCs::call(['action'=>'inbox']);$h=\App\Http\OriginalCs::call(['action'=>'health']);
+ $diag=static fn($v)=>is_string($v)&&preg_match('/^[A-Z0-9_]{1,64}$/D',$v)?$v:null;
+ $selectedRendered=false;$unknownDenied=false;
+ if(($in['ok']??false)&&!empty($in['threads'][0]['id'])){
+  $request=req($s);$request->query->set('thread',$in['threads'][0]['id']);
+  $render=$realCs->page($request)->render();$selectedRendered=str_contains($render,'tg-chat-history')&&str_contains($render,'tg-bubble');
+  $deny=\App\Http\OriginalCs::call(['action'=>'reply','thread'=>'00000000-0000-0000-0000-000000000000','request_id'=>(string)\Illuminate\Support\Str::uuid(),'body'=>'Negative recipient test']);
+  $unknownDenied=($deny['error']??null)==='RECIPIENT_UNAVAILABLE';
+ }
+ echo 'BP_REAL_CS_STATUS '.json_encode(['inbox_ok'=>($in['ok']??false)===true,'threads'=>count($in['threads']??[]),'inbox_error'=>$diag($in['error']??null),'db_code'=>$diag($in['db_code']??null),'identity_verified'=>($h['telegram_identity_verified']??false)===true,'health_error'=>$diag($h['error']??null),'selected_rendered'=>$selectedRendered,'unknown_recipient_denied'=>$unknownDenied,'actual_sent'=>0])."\n";
+ $ops=\App\Http\FastWeb::call(['action'=>'admin_snapshot','page'=>1]);
+ echo 'BP_ADMIN_LIVE_SNAPSHOT '.json_encode(['ok'=>($ops['ok']??false)===true,'members'=>$ops['members']??null,'rows'=>count($ops['rows']??[]),'error'=>$diag($ops['error']??null)])."\n";
 
  $data=$super->page(req($s))->getData();ck($data['tab']==='dashboard'&&$data['inventory']['episodes']===365,'superadmin reads actual catalog count');
  $data=$super->page(req($s,'GET',['menu'=>'materi']))->getData();ck($data['episodes']->total()===365&&$data['episodes']->count()===30,'superadmin actual catalog paginated');

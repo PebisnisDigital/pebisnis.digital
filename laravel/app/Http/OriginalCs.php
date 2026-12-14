@@ -15,6 +15,7 @@ final class OriginalCs{
   }catch(\Throwable){return ['ok'=>false,'error'=>'CONNECTION_UNKNOWN'];}
  }
  public function page(Request $r){
+  if(!PilotWeb::isSignedIn($r)){$r->session()->put('bp_cs_after_login',true);$r->session()->forget(['bp_transfer_after_login','bp_checkout_after_login']);return redirect('/admin');}
   PilotWeb::bridgePrincipal($r);
   $data=$r->validate(['thread'=>'nullable|uuid']);$thread=$data['thread']??null;
   $inbox=self::call(['action'=>'inbox','thread'=>$thread]);
