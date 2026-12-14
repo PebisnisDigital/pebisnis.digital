@@ -1699,7 +1699,7 @@ async function processTelegramUpdate(job: Record<string, unknown>, controls: Eme
 
   if (!identity || identity.is_bot || chat.type !== "private") return;
 
-  const libraryRequested = /^\/?akses(?:@[A-Za-z0-9_]+)?$/i.test(update.message?.text?.trim() ?? "");
+  const libraryRequested = /^\/?akses(?:@[A-Za-z0-9_]+)?$/i.test(update.message?.text?.trim() ?? "") || callback?.data==="daily:access";
   const start = parseStart(update.message?.text);
   const subscribe = isSubscribeCommand(update.message?.text);
   const buy = isBuyCommand(update.message?.text);
@@ -1788,7 +1788,10 @@ async function processTelegramUpdate(job: Record<string, unknown>, controls: Eme
     const webMode=await supabase.from("bp_fast_web_config").select("mode").eq("id",true).maybeSingle();
     if(webMode.error)throw Error("WEB_CHECKOUT_MODE_READ");
     if(webMode.data?.mode==="MANUAL"){
-      await sendReservedText(token,chat.id,delivery.id,"Pembayaran QRIS sedang maintenance. Pendaftaran dan pembayaran dikelola melalui website resmi https://pebisnisdigital.up.railway.app/. Jika sudah transfer, buka halaman pendaftaran untuk menghubungkan bukti ke bot.");
+      const info=fastDailyInfo();
+      if(await fastDailyPaid(workspaceId,userId)){await sendReservedText(token,chat.id,delivery.id,"Akses lengkapmu sudah aktif. Ketik AKSES untuk membuka materi.");return;}
+      const sent=await telegramFormattedCall<SentMessage>(token,"sendMessage",{chat_id:chat.id,...info});
+      await finishResponse(delivery.id,"SENT",sent.message_id);
       return;
     }
     if (!controls.checkout_enabled) {
@@ -2623,15 +2626,52 @@ async function recordRun(workerId: string, leased: number, succeeded: number, fa
 // Private daily materials, isolated from existing group/channel and payment jobs.
 // HOLD by default. Only explicit consent enables a private subscription.
 type DailyMode = "HOLD" | "ENROLL" | "LIVE";
-type DailyAction = "welcome" | "subscribe" | "stop" | "canary";
+type DailyAction = "welcome" | "subscribe" | "stop" | "canary" | "info" | "help" | "status";
 function fastDailyAction(text:string|undefined,callback:string|null):DailyAction|null {
  const t=text?.trim()??"";
  if(/^\/start(?:@[A-Za-z0-9_]+)? fasttest_[a-f0-9]{32}$/i.test(t))return "canary";
  if(/^\/start(?:@[A-Za-z0-9_]+)?(?: fastdaily)?$/i.test(t))return "welcome";
  if(callback==="daily:subscribe"||/^\/materi(?:@[A-Za-z0-9_]+)?$/i.test(t))return "subscribe";
  if(callback==="daily:stop"||/^\/stopmateri(?:@[A-Za-z0-9_]+)?$/i.test(t))return "stop";
+ if(callback==="daily:info"||/^\/info(?:@[A-Za-z0-9_]+)?$/i.test(t))return "info";
+ if(callback==="daily:help"||/^\/bantuan(?:@[A-Za-z0-9_]+)?$/i.test(t))return "help";
+ if(callback==="daily:status"||/^\/statusmateri(?:@[A-Za-z0-9_]+)?$/i.test(t))return "status";
  return null;
 }
+
+const FAST_SITE="https://pebisnisdigital.up.railway.app/";
+function fastDailyMenu(state:string){
+ const rows:Array<Array<{text:string;callback_data?:string;url?:string}>>=[];
+ if(state==="ACTIVE")rows.push([{text:"📚 Status materi",callback_data:"daily:status"}]);
+ else if(state==="PAID")rows.push([{text:"📚 Buka 365 materi",callback_data:"daily:access"}]);
+ else if(state==="PAUSED")rows.push([{text:"▶️ Lanjutkan materi",callback_data:"daily:subscribe"}]);
+ else if(state==="NEW")rows.push([{text:"▶️ Mulai belajar gratis",callback_data:"daily:subscribe"}]);
+ if(state!=="PAID")rows.push([{text:"Kenali program",callback_data:"daily:info"}]);
+ rows.push([{text:"💬 Bantuan admin",callback_data:"daily:help"}]);
+ if(state==="ACTIVE")rows.push([{text:"Berhenti langganan",callback_data:"daily:stop"}]);
+ return {inline_keyboard:rows};
+}
+function fastDailyInfo(){
+ return {text:"<b>365 episode. Satu langkah kecil setiap hari.</b>\n\nPebisnis Digital membahas bisnis digital, pemanfaatan AI, ide usaha dan cara mulai dari rumah dengan bahasa yang mudah dipahami.\n\n<b>Belajar gratis:</b> satu episode per hari melalui chat pribadi, dengan jadwal penghapusan 24 jam.\n\n<b>Program lengkap:</b> tersedia akses seluruh 365 episode di website resmi, tanpa menunggu kiriman harian.\n\nKenali program dan ketentuannya di website. Kalau ada pertanyaan, admin siap membantu.",reply_markup:{inline_keyboard:[[{text:"Lihat website resmi",url:FAST_SITE}],[{text:"💬 Bantuan admin",callback_data:"daily:help"}],[{text:"Kembali",callback_data:"daily:status"}]]}};
+}
+function fastDailyWelcome(state:string,next:number|null=null,nextAt:string|null=null){
+ if(state==="PAID")return "Selamat datang kembali! 🎉\n\n<b>Akses lengkapmu sudah aktif.</b> Kamu tidak perlu membeli ulang atau menunggu kiriman harian. Buka 365 materi melalui tombol di bawah.";
+ if(state==="ACTIVE"){
+  const when=nextAt&&Number.isFinite(Date.parse(nextAt))?(Date.parse(nextAt)<=Date.now()?"sedang masuk antrean":new Intl.DateTimeFormat("id-ID",{timeZone:"Asia/Jakarta",day:"numeric",month:"long",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date(nextAt))+" WIB"):"menunggu jadwal";
+  return "<b>Langgananmu aktif!</b>\n\nEpisode berikutnya: EPS "+String(next??1).padStart(3,"0")+"\nJadwal: "+when+".\n\nMateri berikutnya dijadwalkan mulai 06.00 WIB. Tidak perlu daftar ulang.";
+ }
+ if(state==="PAUSED")return "<b>Belajar bisa dilanjutkan kapan saja.</b>\n\nLanggananmu sedang berhenti. Tekan Lanjutkan materi untuk kembali belajar dari progres yang tersimpan.";
+ if(state==="HOLD")return "<b>Langganan sedang diperiksa.</b>\n\nMateri tidak akan dikirim ulang secara otomatis. Hubungi admin jika membutuhkan bantuan.";
+ if(state==="COMPLETE")return "<b>Selamat! Kamu sudah menyelesaikan 365 episode.</b>\n\nTerima kasih sudah belajar bersama Pebisnis Digital.";
+ return "👋 <b>Selamat datang di PEBISNIS DIGITAL!</b>\n\nPengen mulai usaha dari rumah, tapi bingung harus mulai dari mana? Belajar bisnis digital dan AI tidak harus langsung paham semuanya.\n\nDi sini kamu bisa belajar bertahap melalui <b>365 episode</b> dengan bahasa yang mudah dipahami.\n\n✅ Gratis satu episode per hari\n✅ Langsung ke chat pribadi, tanpa wajib masuk grup\n✅ Episode pertama masuk antrean setelah aktivasi\n✅ Berikutnya mulai pukul 06.00 WIB\n\nMateri dijadwalkan terhapus setelah 24 jam. Berhenti kapan saja dengan /stopmateri.\n\n<b>Siap mulai dari satu langkah kecil?</b>";
+}
+function fastDailyClosing(episode:number,canary:boolean){
+ const base="Materi ini akan terhapus setelah 24 jam. Ketik /stopmateri untuk menghentikan langganan.";
+ if(canary)return {text:base};
+ const intro=episode===365?"<b>Selamat, kamu sampai di episode terakhir!</b>":episode%7===0?"<b>Sudah belajar satu minggu lagi. Apa yang sudah kamu praktikkan?</b>":"<b>Satu episode selesai. Besok, satu langkah lagi.</b>";
+ return {text:intro+"\n\nSimpan catatan pentingmu. Materi ini dijadwalkan terhapus setelah 24 jam.\n\nIngin mengenal program 365 episode tanpa menunggu kiriman harian? Lihat informasi program.\n\nBerhenti kapan saja: /stopmateri.",reply_markup:{inline_keyboard:[[{text:"Kenali program",callback_data:"daily:info"}],[{text:"📚 Status materi",callback_data:"daily:status"}]]}};
+}
+
 async function fastDailyMode():Promise<DailyMode>{
  const {data,error}=await supabase.from("bp_fast_daily_config").select("mode").eq("id",true).maybeSingle();
  if(error||!data)return "HOLD";
@@ -2714,11 +2754,17 @@ async function fastDailyCommand(action:DailyAction,workspaceId:string,userId:str
   if(x.error)throw Error("DAILY_STOP_FAILED");
   const invite=await supabase.from("bp_fast_daily_legacy").update({invite_state:"SKIP",updated_at:new Date().toISOString()}).eq("workspace_id",workspaceId).eq("user_id",userId).in("invite_state",["READY","NONE"]);
   if(invite.error)throw Error("DAILY_LEGACY_STOP");
-  body="Langganan materi harian dihentikan. Ketik /materi jika ingin melanjutkan.";
+  body="Langganan materi harian dihentikan. Progres belajarmu tetap tersimpan. Kamu bisa melanjutkan kapan saja.";
+  buttons=fastDailyMenu("PAUSED");
+ }else if(action==="help"){
+  body="<b>Butuh bantuan?</b>\n\nKetik pertanyaanmu langsung di chat ini, seperti cara mengakses materi atau status pembayaran. Admin dapat membacanya dan membalas melalui bot.\n\nJangan kirim password, PIN, atau OTP.";
+ }else if(action==="info"){
+  if(await fastDailyPaid(workspaceId,userId)){body=fastDailyWelcome("PAID");buttons=fastDailyMenu("PAID");}
+  else{const info=fastDailyInfo();body=info.text;buttons=info.reply_markup;}
  }else if(mode==="HOLD"){
   body="Materi privat sedang disiapkan. Belum ada pengiriman otomatis.";
  }else if(action!=="canary"&&await fastDailyPaid(workspaceId,userId)){
-  body="Kamu sudah memiliki akses lengkap. Tidak perlu membeli ulang. Ketik AKSES untuk membuka materi.";
+  body=fastDailyWelcome("PAID");buttons=fastDailyMenu("PAID");
  }else if(action==="canary"){
   if(mode!=="ENROLL"||!await fastDailyClaimCanary(userId,raw)){
    body="Undangan pengujian tidak berlaku. Hubungi admin.";
@@ -2732,9 +2778,12 @@ async function fastDailyCommand(action:DailyAction,workspaceId:string,userId:str
    body="Uji satu episode aktif. Materi 001 akan dikirim ke chat ini saja dan dijadwalkan dihapus setelah 24 jam. Tidak ada pembayaran. Ketik /stopmateri untuk berhenti.";
    buttons={inline_keyboard:[[{text:"Berhenti Uji",callback_data:"daily:stop"}]]};
   }
- }else if(action==="welcome"){
-  body="Selamat datang di Pebisnis Digital! Aktifkan langganan gratis jika ingin menerima satu episode per hari melalui chat ini. Materi akan dihapus setelah 24 jam. Kamu bisa berhenti kapan saja dengan /stopmateri.";
-  buttons={inline_keyboard:[[{text:"Aktifkan Materi Harian",callback_data:"daily:subscribe"}]]};
+ }else if(action==="welcome"||action==="status"){
+  const sub=await supabase.from("bp_fast_daily_subscriptions").select("state,next_episode,next_at").eq("workspace_id",workspaceId).eq("user_id",userId).eq("chat_id",chatId).maybeSingle();
+  if(sub.error)throw Error("DAILY_MENU_READ");
+  const state=sub.data?.state??"NEW";
+  body=fastDailyWelcome(state,sub.data?.next_episode??null,sub.data?.next_at??null);
+  buttons=fastDailyMenu(state);
  }else{
   const old=await supabase.from("bp_fast_daily_subscriptions").select("state,next_episode").eq("workspace_id",workspaceId).eq("user_id",userId).eq("chat_id",chatId).maybeSingle();
   if(old.error)throw Error("DAILY_SUBSCRIPTION_READ");
@@ -2748,7 +2797,10 @@ async function fastDailyCommand(action:DailyAction,workspaceId:string,userId:str
    const invite=await supabase.from("bp_fast_daily_legacy").update({invite_state:"SKIP",updated_at:new Date().toISOString()}).eq("user_id",userId).eq("workspace_id",workspaceId).in("invite_state",["READY","NONE"]);
    if(invite.error)throw Error("DAILY_LEGACY_INVITE_CANCEL");
    if(history.data&&next<=365){
-    await sendReservedText(token,chatId,deliveryId,"Langganan aktif. Materi EPS "+String(next).padStart(3,"0")+" dijadwalkan besok mulai pukul 06.00 WIB. Ketik /stopmateri untuk berhenti.");
+    body="<b>Selamat datang kembali!</b> Langganan aktif.\n\nMateri EPS "+String(next).padStart(3,"0")+" dijadwalkan besok mulai pukul 06.00 WIB, berdasarkan progres yang tercatat.\n\nBerhenti kapan saja dengan /stopmateri.";
+    buttons=fastDailyMenu("ACTIVE");
+    const sent=await telegramFormattedCall<SentMessage>(token,"sendMessage",{chat_id:chatId,text:body,reply_markup:buttons});
+    await finishResponse(deliveryId,"SENT",sent.message_id);
     return;
    }
    if(next===366){await sendReservedText(token,chatId,deliveryId,"Kamu sudah menyelesaikan 365 episode.");return;}
@@ -2756,8 +2808,9 @@ async function fastDailyCommand(action:DailyAction,workspaceId:string,userId:str
    const resume=await supabase.from("bp_fast_daily_subscriptions").update({state:"ACTIVE",consented_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("workspace_id",workspaceId).eq("user_id",userId).eq("chat_id",chatId).eq("state","PAUSED");
    if(resume.error)throw Error("DAILY_RESUME_FAILED");
   }
-  body=old.data?.state==="HOLD"?"Langganan sedang diperiksa. Tidak ada pengiriman ulang otomatis.":old.data?.state==="COMPLETE"?"Kamu sudah menyelesaikan 365 episode.":mode==="LIVE"?"Langganan aktif! Materi dikirim bertahap, satu episode per hari.":"Pendaftaran tercatat. Pengiriman privat sedang diuji, belum aktif.";
-  buttons={inline_keyboard:[[{text:"Berhenti Langganan",callback_data:"daily:stop"}]]};
+  const current=old.data?.state==="HOLD"?"HOLD":old.data?.state==="COMPLETE"?"COMPLETE":"ACTIVE";
+  body=current==="HOLD"||current==="COMPLETE"?fastDailyWelcome(current):mode==="LIVE"?"🎉 <b>Langganan aktif!</b>\n\nKamu sudah masuk kelas Pebisnis Digital. Materi dikirim bertahap, satu episode per hari.\n\nEpisode berikutnya masuk sesuai progres dan jadwalmu. Selamat belajar, jangan cuma dibaca — coba praktikkan satu hal kecil hari ini.":"Pendaftaran tercatat. Pengiriman privat sedang diuji, belum aktif.";
+  buttons=fastDailyMenu(current);
  }
  try{
   const sent=await telegramFormattedCall<SentMessage>(token,"sendMessage",{chat_id:chatId,text:body,...(buttons?{reply_markup:buttons}:{})});
@@ -2843,7 +2896,7 @@ async function fastDailyTick(controls:EmergencyControls){
    await stillAllowed();
    if(post.data.image_path){const img=await sendEpisodePhoto(runtime.bot_token,chat,post.data.image_path,"EPS "+String(episode).padStart(3,"0")+" · Pebisnis Digital");if(img)await remember(img.message_id);}
    for(const part of parts){await stillAllowed();const msg=await telegramFormattedCall<SentMessage>(runtime.bot_token,"sendMessage",{chat_id:chat,text:part});await remember(msg.message_id);}
-   await stillAllowed();const notice=await telegramFormattedCall<SentMessage>(runtime.bot_token,"sendMessage",{chat_id:chat,text:"Materi ini akan terhapus setelah 24 jam. Ketik /stopmateri untuk menghentikan langganan."});await remember(notice.message_id);
+   await stillAllowed();const notice=await telegramFormattedCall<SentMessage>(runtime.bot_token,"sendMessage",{chat_id:chat,...fastDailyClosing(episode,!!canary)});await remember(notice.message_id);
    const sent=await supabase.from("bp_fast_daily_deliveries").update({state:"SENT",sent_at:new Date().toISOString()}).eq("id",id).eq("state","RESERVED");
    if(sent.error)throw Error("DAILY_SEND_FINISH");
    const advance=await supabase.from("bp_fast_daily_subscriptions").update({next_episode:episode+1,next_at:fastDailyTomorrow(),state:canary?"PAUSED":episode===365?"COMPLETE":"ACTIVE",updated_at:new Date().toISOString()}).eq("user_id",uid).eq("workspace_id",wid).eq("state","ACTIVE").eq("next_episode",episode);
