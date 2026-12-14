@@ -114,8 +114,11 @@ const n=calls.length;await w.processPurchaseAccess({entity_id:oid(13)});ck(calls
 let p=await w.sendEpisodePhoto(token,990000000000017,"fixture/1.png","fixture");ck(p.message_id>0,"actual episode photo JSON egress");
 forcePhotoFallback=true;p=await w.sendEpisodePhoto(token,990000000000017,"fixture/1.png","fixture");ck(p.message_id>0&&calls.filter(x=>x==="sendPhoto").length===3,"actual episode photo explicit-reject multipart fallback");
 await w.telegramSendPhotoBytes(token,{chat_id:990000000000017,caption:"fixture",reply_markup:{inline_keyboard:[]}},new Uint8Array(128));ck(calls.filter(x=>x==="sendPhoto").length===4,"actual QRIS multipart photo egress");
-const image=Buffer.from(await w.createBrandedQrisPhoto(q,{buatqris_umkm_name:"fixture"}));ck(image.readUInt32BE(16)===800&&image.readUInt32BE(20)===1100&&calls.includes("qris-image"),"actual QRIS ImageMagick renders 800x1100 PNG");
+let imagePassed=false;try{
+const image=Buffer.from(await w.createBrandedQrisPhoto(q,{buatqris_umkm_name:"fixture"}));console.log("BP_QRIS_IMAGE_DIAGNOSTIC "+JSON.stringify({bytes:image.length,png:image.subarray(0,8).toString("hex")==="89504e470d0a1a0a",width:image.length>=24?image.readUInt32BE(16):0,height:image.length>=24?image.readUInt32BE(20):0}));ck(image.readUInt32BE(16)===800&&image.readUInt32BE(20)===1100&&calls.includes("qris-image"),"actual QRIS ImageMagick renders 800x1100 PNG");
 fs.writeFileSync(root+"/qr-preview.png",image);const decoded=execFileSync("zbarimg",["--quiet","--raw",root+"/qr-preview.png"],{encoding:"utf8",stdio:["ignore","pipe","ignore"]}).trim();ck(decoded==="BP-FIXTURE-NOT-PAYABLE","branded QR preserves synthetic payload");
+imagePassed=true;}catch(e){console.log('BP_QRIS_IMAGE_HOLD '+String(e.message).slice(0,160));}
+
 await w.telegramCall(token,"deleteMessage",{chat_id:990000000000017,message_id:1});
 await w.telegramCall(token,"answerCallbackQuery",{callback_query_id:"fixture"});
 await w.telegramCall(token,"getChatMember",{chat_id:-990000001,user_id:990000000000017});
@@ -175,4 +178,5 @@ failNext=true;try{await w.ensureBuatQrisTransaction(row(19),{buatqris_enabled:tr
 const before=calls.length;try{await w.ensureBuatQrisTransaction(row(19),{buatqris_enabled:true});}catch{}ck(calls.length===before,"worker retry cannot recreate ambiguous QRIS");
 ck((await control("inspect")).state.phase==="HOLD","shared fence remains HOLD after ambiguous provider outcome");
 try{await w.telegramCall(token,"sendMessage",{chat_id:990000000000017,text:"fixture"});}catch{}ck(calls.length===before,"actual worker egress denied while fence HOLD");
+if(!imagePassed)throw Error("QRIS_IMAGE_FIXTURE_HOLD");
 console.log("BP_EGRESS_INTEGRATION_PASS "+JSON.stringify({explicit_sites:sites,actual_worker_functions:true,original_full_backend:false,actual_sent:0,actual_payments:0,live_locked:true}));

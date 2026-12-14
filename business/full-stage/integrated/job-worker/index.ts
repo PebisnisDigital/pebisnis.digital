@@ -949,7 +949,7 @@ async function createBrandedQrisPhoto(order: PurchaseOrder, settings: CheckoutSe
     const qrX = Math.round((800 - qrImage.width) / 2);
     const qrY = 180 + Math.round((755 - qrImage.height) / 2);
     canvas.composite(qrImage, new Point(qrX, qrY));
-    return canvas.write(MagickFormat.Png, (data) => data);
+    return canvas.write(MagickFormat.Png, (data) => new Uint8Array(data));
   } finally {
     qrImage.dispose();
     canvas.dispose();
