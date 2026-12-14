@@ -2843,8 +2843,15 @@ async function partnerBroadcastTick(controls:EmergencyControls){
  const rt=await getRuntimeConfiguration();
  if(!rt.bot_token||rt.bot_username?.toLowerCase()!=="pebisnis_digital_bot")return;
  const me=await telegramCall<{id:number,username:string}>(rt.bot_token,"getMe",{});
- if(me.username?.toLowerCase()!=="pebisnis_digital_bot"||String(me.id)!=="9215947496")return;
+ if(me.username?.toLowerCase()!=="pebisnis_digital_bot"||!Number.isSafeInteger(me.id))return;
+ const registry=await supabase.from("bp_business_registry_v3").select("bot_id,bot_username,admin_enabled,state").eq("id","6dd76a1e-40c2-4f77-918d-3ab30af1d201").maybeSingle();
+ if(registry.error||registry.data?.bot_id!==String(me.id)||registry.data.bot_username!=="pebisnis_digital_bot"||registry.data.state!=="LIVE_ORIGINAL"||!registry.data.admin_enabled)return;
+ const ws=await supabase.from("workspaces").select("id").eq("slug","prompt-viral").eq("status","ACTIVE").maybeSingle();
+ if(ws.error||!ws.data)return;
+ const conn=await supabase.from("bot_connections").select("id").eq("workspace_id",ws.data.id).eq("status","ACTIVE").eq("telegram_bot_id",me.id).eq("bot_username","pebisnis_digital_bot").maybeSingle();
+ if(conn.error||!conn.data)return;
  for(const row of rows.data){
+  if(row.workspace_id!==ws.data.id)continue;
   const key={campaign_id:row.campaign_id,user_id:row.user_id,workspace_id:row.workspace_id};
   const chat=Number(row.chat_id);
   const c=await supabase.from("bp_partner_broadcast_v3").select("id,body,media_type,media_url,state").eq("id",row.campaign_id).eq("business_id","6dd76a1e-40c2-4f77-918d-3ab30af1d201").maybeSingle();
