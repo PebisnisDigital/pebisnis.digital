@@ -36,13 +36,14 @@ final class BotAdmin{
  public function page(Request $r){
   PilotApp::guard();$tab=$r->query('menu','dashboard');
   if(in_array($tab,['materi','pengaturan'],true)&&PilotWeb::isSignedIn($r))return redirect('/superadmin?menu='.$tab);
-  abort_unless(is_string($tab)&&in_array($tab,['dashboard','member','transaksi','harga','rekening','qris'],true),404);
+  abort_unless(is_string($tab)&&in_array($tab,['dashboard','member','transaksi','harga','rekening','qris','branding','bot'],true),404);
   $b=self::principal($r);if(!$b)return view('business.bot-admin-login');
   $original=$b['id']===self::ORIGINAL&&$b['kind']==='ORIGINAL';
   if($original&&$tab==='transaksi')return redirect('/admin/transfer');
   $live=$original&&in_array($tab,['dashboard','member'],true)?self::call(['action'=>'admin_snapshot','page'=>$tab==='member'?max(1,min(1000,(int)$r->query('page',1))):0]):[];
   $historical=$original&&$tab==='dashboard'?self::call(['action'=>'original_sales']):[];
-  return view('business.bot-admin',['business'=>$b,'tab'=>$tab,'original'=>$original,'live'=>$live,'historical'=>$historical,'super'=>PilotWeb::isSignedIn($r)]);
+  $brand=self::call(['action'=>'business_brand_get','id'=>$b['id']])['brand']??[];
+  return view('business.bot-admin',['business'=>$b,'brand'=>$brand,'tab'=>$tab,'original'=>$original,'live'=>$live,'historical'=>$historical,'super'=>PilotWeb::isSignedIn($r)]);
  }
  public function login(Request $r){
   PilotApp::guard();$d=$r->validate(['email'=>'required|email|max:190','password'=>'required|string|max:72']);
@@ -79,6 +80,30 @@ final class BotAdmin{
   return redirect('/superadmin/mitra')->with('partner_magic_once',['id'=>$id,'url'=>'https://pebisnisdigital.up.railway.app/mitra/masuk#'.$token,'expires'=>$res['expires_at']??null]);
  }
  public function logout(Request $r){$r->session()->invalidate();$r->session()->regenerateToken();return redirect('/admin');}
+ public function branding(Request $r){
+  $b=self::principal($r);abort_unless($b,403);
+  $d=$r->validate(['brand_name'=>'required|string|min:2|max:100','brand_sender'=>'required|string|min:2|max:100','brand_color'=>'required|regex:/^#[A-Fa-f0-9]{6}$/D','brand_welcome'=>'nullable|string|max:1200','logo'=>'nullable|file|mimetypes:image/png,image/jpeg,image/webp|max:256','remove_logo'=>'nullable|in:1','expected_at'=>'required|date','confirm'=>'accepted']);
+  $p=['action'=>'business_brand_save','id'=>$b['id'],'expected_at'=>$d['expected_at'],'brand_name'=>trim($d['brand_name']),'brand_sender'=>trim($d['brand_sender']),'brand_color'=>$d['brand_color'],'brand_welcome'=>$d['brand_welcome']??''];
+  if($r->hasFile('logo')){
+   $file=$r->file('logo');$info=@getimagesize($file->getRealPath());abort_unless($info&&in_array($info['mime'],['image/png','image/jpeg','image/webp'],true)&&$info[0]>0&&$info[1]>0&&$info[0]<=1500&&$info[1]<=1500,422,'Logo harus PNG, JPG atau WebP, maksimal 1500 × 1500 px.');
+   $p['logo']=base64_encode(file_get_contents($file->getRealPath()));$p['logo_type']=$info['mime'];
+  }elseif(($d['remove_logo']??null)==='1')$p['remove_logo']=true;
+  $res=self::call($p);return redirect('/admin?menu=branding')->with('notice',($res['ok']??false)?'Branding tersimpan. Identitas dashboard sudah berubah; konten bot dan halaman penjualan belum diganti.':'Branding belum tersimpan. Muat ulang dan periksa isian.');
+ }
+ public function logo(Request $r){
+  $b=self::principal($r);abort_unless($b,403);$res=self::call(['action'=>'business_brand_logo','id'=>$b['id']]);
+  $mime=$res['type']??'';$raw=is_string($res['logo']??null)?base64_decode($res['logo'],true):false;
+  abort_unless(($res['ok']??false)===true&&is_string($raw)&&strlen($raw)<=262144&&in_array($mime,['image/png','image/jpeg','image/webp'],true),404);
+  return response($raw,200,['Content-Type'=>$mime,'Cache-Control'=>'no-store, private','X-Content-Type-Options'=>'nosniff']);
+ }
+ public function ownBot(Request $r){
+  $b=self::principal($r);abort_unless($b,403);abort_unless($b['id']!==self::ORIGINAL&&$b['kind']==='PARTNER'&&$b['state']==='DRAFT',409,'Bot produksi dilindungi. Penggantian perlu prosedur migrasi.');
+  $d=$r->validate(['expected_at'=>'required|date','bot_token'=>'required|string|regex:/^[1-9][0-9]{5,15}:[A-Za-z0-9_-]{25,100}$/D','confirm'=>'accepted']);
+  try{$res=Http::withOptions(['allow_redirects'=>false,'verify'=>true])->connectTimeout(5)->timeout(10)->get('https://api.telegram.org/bot'.$d['bot_token'].'/getMe');$identity=$res->json('result');}catch(\Throwable){$identity=null;}
+  if(!is_array($identity)||($identity['is_bot']??false)!==true||!is_string($identity['username']??null)||strtolower($identity['username'])==='pebisnis_digital_bot'||(string)($identity['id']??'')==='9215947496'||!str_starts_with($d['bot_token'],(string)$identity['id'].':'))return redirect('/admin?menu=bot')->with('notice','Token tidak valid atau bot Original dilindungi.');
+  $res=self::call(['action'=>'business_bot','id'=>$b['id'],'expected_at'=>$d['expected_at'],'bot_username'=>strtolower($identity['username']),'bot_id'=>(string)$identity['id'],'bot_token_enc'=>Crypt::encryptString(json_encode(['id'=>$b['id'],'token'=>$d['bot_token']],JSON_THROW_ON_ERROR))]);
+  return redirect('/admin?menu=bot')->with('notice',($res['ok']??false)?'Identitas bot terverifikasi dan tersimpan. Webhook tidak diubah.':'Bot gagal disimpan. Bot mungkin sudah digunakan atau data berubah.');
+ }
  public function settings(Request $r){
   $b=self::principal($r);abort_unless($b,403);
   $d=$r->validate(['section'=>'required|in:payment,qris','expected_at'=>'required|date','confirm'=>'accepted']);

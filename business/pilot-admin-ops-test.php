@@ -117,6 +117,11 @@ try{
  try{$botAdmin->magicManage(req($botOnly,'POST',[]),\App\Http\BotAdmin::ORIGINAL);throw new RuntimeException('bot admin issued magic');}catch(HttpExceptionInterface $e){ck($e->getStatusCode()===403,'only superadmin can issue magic');}
  $badMagic=\App\Http\FastWeb::call(['action'=>'partner_magic','change'=>'redeem','token_hash'=>hash('sha256',random_bytes(32))]);
  ck(($badMagic['error']??null)==='MAGIC_UNAVAILABLE','unknown magic link rejected');
+ $brandReq=req($botOnly);$brandReq->query->set('menu','branding');
+ ck(str_contains($botAdmin->page($brandReq)->render(),'Simpan branding'),'brand form rendered for own business');
+ try{$botAdmin->ownBot(req($botOnly,'POST',[]));throw new RuntimeException('Original bot replacement accepted');}catch(HttpExceptionInterface $e){ck($e->getStatusCode()===409,'Original replacement protected');}
+ try{$botAdmin->branding(req($anon,'POST',[]));throw new RuntimeException('anonymous branding accepted');}catch(HttpExceptionInterface $e){ck($e->getStatusCode()===403,'anonymous branding denied');}
+ echo "BP_WHITE_LABEL_PASS\n";
  echo "BP_PARTNER_MAGIC_PASS\n";
  echo "BP_ROLE_SPLIT_PASS\n";
  $transferLogin=$manual->admin(req($anon));

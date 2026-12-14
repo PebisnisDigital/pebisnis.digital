@@ -22,6 +22,9 @@ return Application::configure(basePath: dirname(__DIR__))
     Route::get('/admin',[\App\Http\BotAdmin::class,'page']);
     Route::post('/admin/login',[\App\Http\BotAdmin::class,'login'])->middleware('throttle:10,1');
     Route::post('/admin/logout',[\App\Http\BotAdmin::class,'logout']);
+    Route::post('/admin/branding',[\App\Http\BotAdmin::class,'branding'])->middleware('throttle:10,1');
+    Route::get('/admin/branding/logo',[\App\Http\BotAdmin::class,'logo'])->middleware('throttle:60,1');
+    Route::post('/admin/bot',[\App\Http\BotAdmin::class,'ownBot'])->middleware('throttle:8,1');
     Route::post('/admin/pembayaran',[\App\Http\BotAdmin::class,'settings'])->middleware('throttle:10,1');
     Route::get('/admin/cs',[\App\Http\OriginalCs::class,'page'])->middleware('throttle:60,1')->name('bp.pilot.original-cs');
     Route::post('/admin/cs/read',[\App\Http\OriginalCs::class,'markRead'])->middleware('throttle:60,1')->name('bp.pilot.original-cs.read');

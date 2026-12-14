@@ -34,9 +34,10 @@ async function settle(o:any,p:any){if(!matches(o,p))return false;if(o.state==="P
 Deno.serve(async req=>{
  try{
   if(req.method!=="POST")return json(405,{error:"METHOD"});
-  const raw=await req.text();if(!raw||raw.length>24000)return json(400,{error:"SIZE"});
+  const raw=await req.text();if(!raw||raw.length>380000)return json(400,{error:"SIZE"});
   let input:any;try{input=JSON.parse(raw);}catch{return json(400,{error:"JSON"});}
   if(!input||typeof input!=="object"||Array.isArray(input))return json(400,{error:"BODY"});
+  if(raw.length>24000&&input.action!=="business_brand_save")return json(400,{error:"SIZE"});
   if(new URL(req.url).pathname.endsWith("/callback")){
    const c=await config();const supplied=(req.headers.get("x-buatqris-signature")??"").toLowerCase();
    const k=await crypto.subtle.importKey("raw",new TextEncoder().encode(c.signing_secret),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
@@ -122,6 +123,29 @@ Deno.serve(async req=>{
   if(input.action==="original_sales"){
    const {data,error}=await db.rpc("bp_original_sales_v3");
    return error||!data?.ok?json(503,{error:"SALES_READ"}):json(200,data);
+  }
+  if(input.action==="business_brand_get"||input.action==="business_brand_logo"){
+   if(!uuid.test(input.id??""))return json(422,{error:"ID"});
+   const {data:b,error}=await db.from("bp_business_registry_v3").select("name,brand_name,brand_color,brand_sender,brand_welcome,brand_logo,brand_logo_type,updated_at").eq("id",input.id).eq("admin_enabled",true).maybeSingle();
+   if(error||!b)return json(404,{error:"BUSINESS_NOT_FOUND"});
+   const {brand_logo,brand_logo_type,...safe}=b;
+   if(input.action==="business_brand_logo")return brand_logo&&brand_logo_type?json(200,{ok:true,logo:brand_logo,type:brand_logo_type}):json(404,{error:"NO_LOGO"});
+   return json(200,{ok:true,brand:{...safe,has_logo:!!brand_logo}});
+  }
+  if(input.action==="business_brand_save"){
+   if(!uuid.test(input.id??"")||typeof input.expected_at!=="string"||!Number.isFinite(Date.parse(input.expected_at))||typeof input.brand_name!=="string"||input.brand_name.trim().length<2||input.brand_name.length>100||typeof input.brand_sender!=="string"||input.brand_sender.trim().length<2||input.brand_sender.length>100||typeof input.brand_color!=="string"||!/^#[a-fA-F0-9]{6}$/.test(input.brand_color)||typeof input.brand_welcome!=="string"||input.brand_welcome.length>1200)return json(422,{error:"BRAND_INPUT"});
+   const changes:any={brand_name:input.brand_name.trim(),brand_sender:input.brand_sender.trim(),brand_color:input.brand_color.toLowerCase(),brand_welcome:input.brand_welcome.trim()||null,updated_at:new Date().toISOString()};
+   if(input.remove_logo===true){changes.brand_logo=null;changes.brand_logo_type=null;}
+   else if(input.logo!==undefined){
+    if(typeof input.logo!=="string"||input.logo.length>349528||!["image/png","image/jpeg","image/webp"].includes(input.logo_type)||!/^[A-Za-z0-9+/]+={0,2}$/.test(input.logo))return json(422,{error:"LOGO_INPUT"});
+    let rawLogo:string;try{rawLogo=atob(input.logo);}catch{return json(422,{error:"LOGO_INPUT"});}
+    if(rawLogo.length>262144||rawLogo.length<12)return json(422,{error:"LOGO_SIZE"});
+    const match=input.logo_type==="image/png"?rawLogo.startsWith("\x89PNG\r\n\x1a\n"):input.logo_type==="image/jpeg"?rawLogo.startsWith("\xff\xd8\xff"):rawLogo.startsWith("RIFF")&&rawLogo.slice(8,12)==="WEBP";
+    if(!match)return json(422,{error:"LOGO_FORMAT"});
+    changes.brand_logo=input.logo;changes.brand_logo_type=input.logo_type;
+   }
+   const {data,error}=await db.from("bp_business_registry_v3").update(changes).eq("id",input.id).eq("admin_enabled",true).eq("updated_at",input.expected_at).select("id").maybeSingle();
+   return error||!data?json(409,{error:"BRAND_CONFLICT"}):json(200,{ok:true});
   }
   if(input.action==="business_settings"){
    if(!uuid.test(input.id??"")||typeof input.expected_at!=="string"||!Number.isFinite(Date.parse(input.expected_at)))return json(422,{error:"SETTINGS_INPUT"});
