@@ -17,6 +17,18 @@ BEGIN
  n:=(v->>'expire_after_seconds')::integer;
  IF n NOT BETWEEN 60 AND 2592000 THEN RETURN NULL; END IF; RETURN n;
 END $$;
+-- Scope the expiry trigger to the same workspace. Preserve Original defaults for noncandidate paths.
+CREATE OR REPLACE FUNCTION private.prepare_order_expiry() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $
+DECLARE v_setting jsonb; v_enabled boolean:=true; v_seconds integer:=86400;
+BEGIN
+ IF new.status='PENDING_PAYMENT' AND (tg_op='INSERT' OR old.status IS DISTINCT FROM 'PENDING_PAYMENT') THEN
+  SELECT value INTO v_setting FROM public.system_settings WHERE workspace_id=new.workspace_id AND key='bot.order_expiry';
+  IF v_setting IS NOT NULL THEN v_enabled:=coalesce((v_setting->>'enabled')::boolean,true);v_seconds:=greatest(60,least(2592000,coalesce((v_setting->>'expire_after_seconds')::integer,86400)));END IF;
+  new.expiry_revision:=coalesce(CASE WHEN tg_op='UPDATE' THEN old.expiry_revision ELSE 0 END,0)+1;
+  new.expires_at:=CASE WHEN v_enabled THEN clock_timestamp()+make_interval(secs=>v_seconds) ELSE NULL END;
+  new.expired_at:=NULL;new.expiry_notice_status:=CASE WHEN v_enabled THEN 'QUEUED' ELSE 'NOT_READY' END;new.expiry_notice_message_id:=NULL;new.expiry_failure_code:=NULL;
+ END IF;RETURN new;
+END $;
 CREATE FUNCTION public.bp_reserve_renewal(p_order uuid,p_user uuid,p_chat bigint,p_key text) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $$
 DECLARE o public.purchase_orders; n uuid; t text;
 BEGIN

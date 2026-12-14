@@ -2098,11 +2098,16 @@ export function Dashboard({ config }: { config: SupabasePublicConfig }) {
     setOrderBusy(orderId);
     setOrderMessage(null);
     try {
-      const { data, error } = await getSupabase(config).rpc("admin_mark_order_paid", {
-        p_order_id: orderId,
-        p_payment_reference: null,
-      });
-      if (error) throw error;
+      if(!["127.0.0.1","localhost"].includes(location.hostname)||!/^http:\/\/(127\.0\.0\.1|localhost):54321\/?$/.test(config.url))throw new Error("PREPARATION_ONLY");
+      const order=purchaseOrders.find(o=>o.id===orderId);
+      if(!order)throw new Error("Order tidak ditemukan.");
+      const amount=Number(window.prompt("Nominal transfer terverifikasi (rupiah)",""));
+      const reference=window.prompt("Referensi mutasi bank (minimal 8 karakter)","");
+      if(!Number.isSafeInteger(amount)||amount!==order.amount_idr||!reference||reference.trim().length<8)throw new Error("Konfirmasi nominal dan referensi diperlukan.");
+      const settled=await getSupabase(config).rpc("bp_manual_settle_candidate",{p_order:orderId,p_proof:null,p_amount:amount,p_reference:reference});
+      if(settled.error||settled.data?.decision!=="SETTLED")throw new Error("MANUAL_REVIEW_HOLD");
+      const {data,error}=await getSupabase(config).from("purchase_orders").select("*").eq("id",orderId).single();
+      if(error||!data)throw new Error("Refresh order diperlukan.");
       setPurchaseOrders((current) => current.map((order) => order.id === orderId ? { ...order, ...data } : order));
       setFollowUpEnrollments((current) => current.map((item) => item.source_id === orderId && ["SCHEDULED", "SENDING", "FAILED"].includes(item.status) ? { ...item, status: "CANCELLED" } : item));
       setOrderMessage({ type: "success", text: "Transfer dikonfirmasi. Follow-up berhenti dan akses produk masuk ke antrean kirim otomatis." });
@@ -2124,6 +2129,8 @@ export function Dashboard({ config }: { config: SupabasePublicConfig }) {
   }
 
   async function changeOrderStatus(order: PurchaseOrderRow, status: "PENDING_PAYMENT" | "CANCELLED" | "PAID") {
+    if(status==="PAID"){await markOrderPaid(order.id);return;}
+    if(!["127.0.0.1","localhost"].includes(location.hostname)||!/^http:\/\/(127\.0\.0\.1|localhost):54321\/?$/.test(config.url)){setOrderMessage({type:"error",text:"PREPARATION_ONLY"});return;}
     setOrderBusy(`status:${order.id}`);
     setOrderMessage(null);
     try {
@@ -2218,7 +2225,7 @@ export function Dashboard({ config }: { config: SupabasePublicConfig }) {
     setOrderBusy(`review:${proof.id}`);
     setOrderMessage(null);
     try {
-      if(location.hostname!=="127.0.0.1" && location.hostname!=="localhost")throw new Error("PREPARATION_ONLY");
+      if(!["127.0.0.1","localhost"].includes(location.hostname)||!/^http:\/\/(127\.0\.0\.1|localhost):54321\/?$/.test(config.url))throw new Error("PREPARATION_ONLY");
       const amount=decision==="APPROVE"?Number(window.prompt("Nominal transfer yang sudah diverifikasi (rupiah)","")):null;
       const reference=decision==="APPROVE"?window.prompt("Referensi mutasi bank (minimal 8 karakter)",""):null;
       if(decision==="APPROVE"&&(!Number.isSafeInteger(amount)||amount!==order.amount_idr||!reference||reference.trim().length<8))throw new Error("Konfirmasi nominal dan referensi diperlukan.");
