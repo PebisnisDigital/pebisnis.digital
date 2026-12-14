@@ -82,7 +82,25 @@ final class LegacyMemberRegistry{
   }elseif(is_file($receipt)&&!is_link($receipt)&&is_file($path)){
    try{$saved=json_decode(Crypt::decryptString(file_get_contents($receipt)),true,16,JSON_THROW_ON_ERROR);if(($saved['verified']??false)&&hash_equals((string)$saved['cipher_sha256'],hash_file('sha256',$path)))$remote=$saved;}catch(\Throwable){}
   }
-  return ['available'=>true]+FinalCutoverReadiness::build($cutover,$e,$remote);
+  $fresh=OperationalClearance::env('BP_OPERATIONAL_CLEARANCE_EVIDENCE');
+  $detail=OperationalClearance::env('BP_UPDATE_REVIEW_DETAIL');$delta=OperationalClearance::env('BP_OPERATIONAL_DELTA');
+  $ops=OperationalClearance::summary($s['snapshot'],$e,$fresh,$detail,$this->readReview($s),$delta);
+  $effective=$ops['snapshot'];unset($ops['snapshot']);
+  // Separate encrypted delta snapshot: immutable base and operator backup stay intact.
+  $ops['delta_archive_verified']=false;
+  if($ops['source_delta_verified']&&$ops['delta_claims']>0){
+   $ds=hash('sha256',json_encode($effective,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE));$dp=$dir.'/'.$ds.'.delta.enc';$dr=$dir.'/'.$ds.'.delta-receipt.enc';
+   try{
+    if($archive){
+     if(is_link($dp)||is_link($dr))throw new \RuntimeException('Delta path refused');
+     if(!is_file($dp)){$raw=Crypt::encryptString(json_encode(['digest'=>$ds,'snapshot'=>$effective],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE));$tmp=$dp.'.tmp';if(is_link($tmp)||file_put_contents($tmp,$raw,LOCK_EX)!==strlen($raw)||!chmod($tmp,0600)||!rename($tmp,$dp))throw new \RuntimeException('Delta backup failed');}
+     $receiptData=RegistryOffVolumeBackup::archive(file_get_contents($dp),$ds,$effective);$body=Crypt::encryptString(json_encode($receiptData,JSON_THROW_ON_ERROR));$tmp=$dr.'.tmp';if(is_link($tmp)||file_put_contents($tmp,$body,LOCK_EX)!==strlen($body)||!chmod($tmp,0600)||!rename($tmp,$dr))throw new \RuntimeException('Delta receipt failed');
+    }
+    if(is_file($dp)&&is_file($dr)&&!is_link($dp)&&!is_link($dr)){$rr=json_decode(Crypt::decryptString(file_get_contents($dr)),true,16,JSON_THROW_ON_ERROR);$ops['delta_archive_verified']=($rr['verified']??false)===true&&hash_equals((string)$rr['cipher_sha256'],hash_file('sha256',$dp))&&RegistryOffVolumeBackup::verifyBytes(file_get_contents($dp),$ds,$effective);}
+   }catch(\Throwable){$ops['delta_archive_verified']=false;}
+  }
+  $latestCutover=CutoverRehearsal::report($effective,$fresh,$backup);
+  return ['available'=>true]+FinalCutoverReadiness::build($latestCutover,$fresh,$remote,$ops);
  });}
  private function reviewPath(array $s):string{return $this->dir.'/review-'.$s['digest'].'.enc';}
  private function readReview(array $s):array{$p=$this->reviewPath($s);if(!is_file($p)||is_link($p))return [];return json_decode(Crypt::decryptString(file_get_contents($p)),true,16,JSON_THROW_ON_ERROR);}
