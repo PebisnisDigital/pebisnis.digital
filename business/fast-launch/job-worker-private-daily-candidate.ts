@@ -2612,7 +2612,7 @@ type DailyAction = "welcome" | "subscribe" | "stop" | "canary";
 function fastDailyAction(text:string|undefined,callback:string|null):DailyAction|null {
  const t=text?.trim()??"";
  if(/^\/start(?:@[A-Za-z0-9_]+)? fasttest_[a-f0-9]{32}$/i.test(t))return "canary";
- if(/^\/start(?:@[A-Za-z0-9_]+)? fastdaily$/i.test(t))return "welcome";
+ if(/^\/start(?:@[A-Za-z0-9_]+)?(?: fastdaily)?$/i.test(t))return "welcome";
  if(callback==="daily:subscribe"||/^\/materi(?:@[A-Za-z0-9_]+)?$/i.test(t))return "subscribe";
  if(callback==="daily:stop"||/^\/stopmateri(?:@[A-Za-z0-9_]+)?$/i.test(t))return "stop";
  return null;
@@ -2663,7 +2663,7 @@ async function fastDailyCommand(action:DailyAction,workspaceId:string,userId:str
   body="Langganan materi harian dihentikan. Ketik /materi jika ingin melanjutkan.";
  }else if(mode==="HOLD"){
   body="Materi privat sedang disiapkan. Belum ada pengiriman otomatis.";
- }else if(await fastDailyPaid(workspaceId,userId)){
+ }else if(action!=="canary"&&await fastDailyPaid(workspaceId,userId)){
   body="Kamu sudah memiliki akses lengkap. Tidak perlu membeli ulang. Ketik AKSES untuk membuka materi pembeli lama.";
  }else if(action==="canary"){
   if(mode!=="ENROLL"||!await fastDailyClaimCanary(userId,raw)){
@@ -2738,7 +2738,7 @@ async function fastDailyTick(controls:EmergencyControls){
   const uid=sub.user_id,wid=sub.workspace_id,chat=Number(sub.chat_id),episode=Number(sub.next_episode);
   if(!Number.isSafeInteger(chat)||chat<=0||!Number.isInteger(episode)||episode<1||episode>365)return;
   const valid=await fastDailyMember(wid,uid,chat);
-  if(!valid||await fastDailyPaid(wid,uid)){
+  if(!valid||(!canary&&await fastDailyPaid(wid,uid))){
    await supabase.from("bp_fast_daily_subscriptions").update({state:"PAUSED"}).eq("user_id",uid).eq("workspace_id",wid).eq("state","ACTIVE");continue;
   }
   const item=await supabase.from("content_365_items").select("source_post_id").eq("workspace_id",wid).eq("day_number",episode).eq("status","ACTIVE").maybeSingle();
@@ -2764,7 +2764,7 @@ async function fastDailyTick(controls:EmergencyControls){
   const id=res.data.id,ids:number[]=[];let deleteAt:string|null=null;
   async function stillAllowed(){
    const [s,m,p,modeNow]=await Promise.all([supabase.from("bp_fast_daily_subscriptions").select("state,next_episode").eq("workspace_id",wid).eq("user_id",uid).maybeSingle(),fastDailyMember(wid,uid,chat),fastDailyPaid(wid,uid),fastDailyMode()]);
-   if(s.error||s.data?.state!=="ACTIVE"||s.data.next_episode!==episode||!m||p||!(modeNow==="LIVE"||modeNow==="ENROLL"&&episode===1&&await fastDailyCanaryUser()===uid))throw Error("DAILY_CONSENT_HOLD");
+   if(s.error||s.data?.state!=="ACTIVE"||s.data.next_episode!==episode||!m||!(modeNow==="LIVE"&&!p||modeNow==="ENROLL"&&episode===1&&await fastDailyCanaryUser()===uid))throw Error("DAILY_CONSENT_HOLD");
   }
   async function remember(messageId:number){
    if(!Number.isSafeInteger(messageId)||messageId<=0)throw Error("DAILY_ACK_INVALID");
