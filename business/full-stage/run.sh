@@ -20,3 +20,8 @@ env -i PATH="$PATH" PGHOST="$root" PGPORT=55431 BP_NETWORK_FIXTURE_ONLY=1 node /
 
 env -i PATH="$PATH" PGHOST="$root" PGPORT=55431 PGUSER=www-data PGDATABASE=fixture psql -X -q -v ON_ERROR_STOP=1 -f /opt/pebisnis-business/full-stage/checkout-access-fixture.sql -f /opt/pebisnis-business/full-stage/checkout-access-candidate.sql
 env -i PATH="$PATH" PGHOST="$root" PGPORT=55431 BP_NETWORK_FIXTURE_ONLY=1 node /opt/pebisnis-business/full-stage/checkout-access-test.mjs
+
+env -i PATH="$PATH" PGHOST="$root" PGPORT=55431 PGUSER=www-data PGDATABASE=fixture psql -X -q -v ON_ERROR_STOP=1 -f /opt/pebisnis-business/full-stage/create-checkout-candidate.sql
+# Dispose only earlier fixture fence. No production or canonical fence is reachable.
+rm -f "$root/fence.sqlite" "$root/fence.sqlite-journal" "$root/fence.sqlite-wal" "$root/fence.sqlite-shm"
+env -i PATH="$PATH" PGHOST="$root" PGPORT=55431 BP_NETWORK_FIXTURE_ONLY=1 BP_NET_MASTER="$(php -r 'echo bin2hex(random_bytes(32));')" node /opt/pebisnis-business/full-stage/egress-test.mjs

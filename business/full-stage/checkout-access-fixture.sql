@@ -15,3 +15,7 @@ UPDATE purchase_orders SET is_test=true WHERE order_number='CHECKOUT-9';
 UPDATE purchase_orders SET user_id=(SELECT user_id FROM purchase_orders WHERE order_number='CHECKOUT-5'),private_chat_id=(SELECT private_chat_id FROM purchase_orders WHERE order_number='CHECKOUT-5') WHERE order_number='CHECKOUT-10';
 UPDATE public.users SET contact_status='BLOCKED' WHERE id=(SELECT user_id FROM purchase_orders WHERE order_number='CHECKOUT-11');
 UPDATE purchase_orders SET expires_at=now()-interval '1 minute' WHERE order_number='CHECKOUT-12';
+
+ALTER TABLE purchase_orders ADD COLUMN base_amount_idr bigint,ADD COLUMN discount_amount_idr bigint DEFAULT 0,ADD COLUMN unique_code_amount_idr bigint DEFAULT 0,ADD COLUMN coupon_code text,ADD COLUMN source text DEFAULT 'BOT';
+ALTER TABLE purchase_orders ALTER COLUMN order_number SET DEFAULT ('FIXTURE-'||gen_random_uuid()::text), ALTER COLUMN payment_gateway SET DEFAULT NULL;
+DELETE FROM purchase_orders WHERE order_number='CHECKOUT-25';

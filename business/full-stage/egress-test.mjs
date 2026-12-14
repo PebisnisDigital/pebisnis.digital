@@ -1,0 +1,111 @@
+import fs from "node:fs";
+import {createRequire} from "node:module";
+import {execFileSync,execFile} from "node:child_process";
+import {promisify} from "node:util";
+import {createHmac,randomBytes,webcrypto} from "node:crypto";
+import {stagingClient} from "../original-sender-fence.mjs";
+const ts=createRequire(import.meta.url)("typescript"),E=process.env,root=E.PGHOST;
+if(E.BP_NETWORK_FIXTURE_ONLY!=="1"||!/^\/tmp\/bp-netstage-[a-f0-9]{24}$/.test(root)||E.APP_KEY||E.DB_PASSWORD||E.SUPABASE_SERVICE_ROLE_KEY)throw Error("FIXTURE_SCOPE");
+globalThis.crypto??=webcrypto;
+const env={PATH:E.PATH,PGHOST:root,PGPORT:E.PGPORT,PGUSER:"www-data",PGDATABASE:"fixture"};
+const args=q=>["-X","-qAt","-v","ON_ERROR_STOP=1","-c",q],sql=q=>execFileSync("psql",args(q),{env,encoding:"utf8",timeout:8000,stdio:["ignore","pipe","pipe"]}).trim();
+const asyncSql=async q=>(await promisify(execFile)("psql",args(q),{env,encoding:"utf8",timeout:15000})).stdout.trim();
+const lit=v=>v==null?"NULL":typeof v==="number"?String(v):typeof v==="boolean"?String(v):"'"+(typeof v==="string"?v:JSON.stringify(v)).replaceAll("'","''")+"'";
+const json=q=>JSON.parse(sql(q)||"null"),ck=(v,s)=>{if(!v)throw Error(s);console.log("PASS 24B8A17 "+s);};
+const oid=i=>"00000000-0000-4000-9100-"+String(i).padStart(12,"0"),uid=i=>"00000000-0000-4000-9000-"+String(i).padStart(12,"0");
+const row=i=>json("select row_to_json(o) from purchase_orders o where id="+lit(oid(i)));
+const actualFetch=globalThis.fetch;globalThis.fetch=()=>{throw Error("REAL_NETWORK_FORBIDDEN");};
+const token="990000001:"+randomBytes(24).toString("hex"),secret=randomBytes(24).toString("hex");
+const vars={BP_NETWORK_FIXTURE_ONLY:"1",SUPABASE_URL:"http://fixture.invalid",SUPABASE_SERVICE_ROLE_KEY:"synthetic-role-key",TELEGRAM_BOT_TOKEN:token};
+let loading="",handlers=new Map(),calls=[],failNext=false,forcePhotoFallback=false;
+globalThis.Deno={env:{get:k=>vars[k]},serve:fn=>handlers.set(loading,fn),readFile:async()=>{throw Error("WASM_FIXTURE_HOLD");}};
+globalThis.fixtureMagick=new Proxy({}, {get:()=>()=>{throw Error("MAGICK_FIXTURE_HOLD");}});
+const master=E.BP_NET_MASTER,key=a=>createHmac("sha256",master).update("BP_SHARED_FENCE_STAGING_V1|"+a).digest("hex");
+const localRPC=(body,signature)=>JSON.parse(execFileSync("php",["/opt/pebisnis-business/network-fence-rpc.php"],{env:{PATH:E.PATH,BP_NETWORK_FIXTURE_ONLY:"1",BP_NET_ROOT:root,BP_NET_MASTER:master},input:JSON.stringify({body,signature}),encoding:"utf8",timeout:5000}));
+const client=a=>stagingClient(a,b=>createHmac("sha256",key(a)).update(b).digest("hex"),localRPC,()=>randomBytes(16).toString("hex"));
+const original=client("ORIGINAL"),control=client("CONTROL");
+// Prior rehearsal uses a different fresh fence DB (reset only disposable fixture).
+let epoch=1;
+globalThis.bpFixtureEgress=async(url,init)=>{
+ const u=new URL(url);let method,op;
+ if(u.protocol!=="https:")throw Error("BAD_URL");
+ if(u.hostname==="api.telegram.org"&&(u.pathname.startsWith("/bot"+token+"/")||u.pathname.startsWith("/file/bot"+token+"/"))){
+  method=u.pathname.startsWith("/file/")?"file":u.pathname.split("/").pop();
+  const allowed=["sendMessage","sendPhoto","deleteMessage","answerCallbackQuery","getChat","getChatMember","getFile","getMe","getWebhookInfo","file"];if(!allowed.includes(method))throw Error("METHOD_HOLD");
+  op=method==="sendMessage"?"TELEGRAM_SEND_MESSAGE":method==="sendPhoto"?"TELEGRAM_SEND_PHOTO":method==="deleteMessage"?"TELEGRAM_DELETE":method==="answerCallbackQuery"?"TELEGRAM_CALLBACK":"TELEGRAM_READ";
+ }else if(u.hostname==="api.buatqris.site"&&u.pathname==="/"){method="qris-create";op="QRIS_CREATE";}
+ else if(u.hostname==="app.buatqris.site"&&u.pathname.startsWith("/fixture-")){method="qris-image";op="TELEGRAM_READ";}
+ else throw Error("HOST_HOLD");
+ if(["sendMessage","sendPhoto","deleteMessage","getChatMember"].includes(method)){
+  let body=init?.body instanceof FormData?Object.fromEntries(init.body):JSON.parse(init?.body||"{}");
+  if(!/^(9900000000000[0-9]{2}|-99000000[12])$/.test(String(body.chat_id)))throw Error("CHAT_SCOPE");
+ }
+ const job="fixture-integrated-"+randomBytes(12).toString("hex"),p=await original("permit",{epoch,job,operation:op});if(p.result!=="PERMITTED_MOCK")throw Error("FENCE_DENIED");
+ calls.push(method);const ambiguous=failNext;failNext=false;
+ const c=await original("complete",{epoch,job,operation:op,outcome:ambiguous?"AMBIGUOUS":"ACK"});if(c.result!=="COMPLETED_MOCK"||ambiguous)throw Error("OUTCOME_UNKNOWN");
+ if(method==="qris-create")return Response.json({success:true,data:{transaction_id:"fixture-int-"+randomBytes(8).toString("hex"),amount:Number(init.body.get("amount")),total_amount:Number(init.body.get("amount"))+1000,status:"pending",is_test:false,payment_url:"https://app.buatqris.site/fixture-payment",qr_url:"https://app.buatqris.site/fixture-qr"}});
+ if(method==="qris-image"||method==="file")return new Response(new Uint8Array(256),{headers:{"content-type":"image/png"}});
+ if(method==="sendPhoto"&&forcePhotoFallback&&!(init?.body instanceof FormData)){forcePhotoFallback=false;return Response.json({ok:false,error_code:400,description:"failed to get HTTP URL content"},{status:400});}
+ return Response.json({ok:true,result:method==="getFile"?{file_path:"fixture/file.png",file_size:256}:method==="getChatMember"?{status:"member"}:method==="getChat"?{id:-990000001,username:"fixture"}:{message_id:100+calls.length}});
+};
+const ok=data=>({data,error:null}),err=message=>({data:null,error:{message}});
+const rpc=async(name,p={})=>{try{
+ const keys={bp_create_checkout_candidate:["p_user","p_chat","p_product","p_base","p_discount","p_unique","p_coupon","p_amount"],bp_reserve_checkout_access:["p_order","p_kind","p_key"],bp_finish_checkout_access:["p_order","p_reservation","p_outcome","p_result"],bp_submit_proof_candidate:["p_user","p_order","p_message","p_file","p_path","p_mime","p_size"],internal_process_buatqris_webhook:["p_event_key","p_transaction_id","p_event_type","p_status","p_amount","p_total_amount","p_credit_amount","p_admin_fee","p_is_test","p_paid_at","p_payload"]};
+ if(keys[name])return ok(json("select public."+name+"("+keys[name].map(k=>lit(p[k])).join(",")+")"));
+ if(name==="internal_get_buatqris_configuration")return ok({enabled:true,account_id:"fixture",secret_token:"fixture",mode:"PRODUCTION",qris_method:"qris_two",signing_secret:secret});
+ if(name==="telegram_get_runtime_configuration")return ok({bot_token:token});
+ if(name==="complete_bot_response"||name==="finish_bot_response")return ok(true);
+ return err("UNSUPPORTED_FIXTURE_RPC");
+ }catch{return err("RPC_HOLD");}};
+function table(name){
+ let filters={},multi=null,mode="select";const b={select(){return b;},eq(k,v){filters[k]=v;return b;},in(k,v){multi=[k,v];return b;},maybeSingle(){mode="single";return b;},single(){mode="single";return b;},then(resolve,reject){
+ let result=err("TABLE_HOLD");if(name==="system_settings")result=ok(null);
+ if(name==="purchase_orders"||name==="payment_proofs"){
+ const allowed=name==="purchase_orders"?["id","user_id"]:["id","order_id","telegram_message_id"];
+ if(Object.keys(filters).every(k=>allowed.includes(k))&&(!multi||multi[0]==="status")){
+ const where=Object.entries(filters).map(([k,v])=>k+"="+lit(v));if(multi)where.push("status in ("+multi[1].map(lit).join(",")+")");
+ result=ok(json("select "+(mode==="single"?"row_to_json(t)":"coalesce(json_agg(t),'[]')")+" from (select * from public."+name+(where.length?" where "+where.join(" and "):"")+(mode==="single"?" limit 1":"")+")t"));
+ }}
+ return Promise.resolve(result).then(resolve,reject);
+ }};return b;
+}
+let uploaded=0;
+globalThis.fixtureSDK={createClient(url,key){if(url!==vars.SUPABASE_URL||key!==vars.SUPABASE_SERVICE_ROLE_KEY)throw Error("SDK_SCOPE");return {rpc,from:table,storage:{from(bucket){return {createSignedUrl:async p=>ok({signedUrl:"https://fixture.invalid/"+p}),download:async()=>ok(new Blob([new Uint8Array(256)],{type:"image/png"})),upload:async()=>{uploaded++;return ok({});}};}}};}};
+const src="/opt/pebisnis-business/full-stage/integrated",origsrc="/opt/pebisnis-business/full-stage/source",dest=root+"/integrated-compiled";fs.mkdirSync(dest);
+let sites=0;
+for(const dir of fs.readdirSync(src)){fs.mkdirSync(dest+"/"+dir);const names=new Set([...fs.readdirSync(src+"/"+dir),...(dir==="_shared"?fs.readdirSync(origsrc+"/_shared"):[])]);
+ for(const name of names){let file=src+"/"+dir+"/"+name;if(!fs.existsSync(file))file=origsrc+"/"+dir+"/"+name;let s=fs.readFileSync(file,"utf8");
+ if(dir!=="_shared"){if(/\bfetch\(/.test(s))throw Error("RAW_FETCH");sites+=(s.match(/\bfencedFetch\(/g)||[]).length;}
+ s=s.replace(/import\s*\{\s*createClient\s*\}\s*from\s*"npm:@supabase\/supabase-js@[^"]+";/g,"const {createClient}=globalThis.fixtureSDK;").replace(/import\s*\{([\s\S]*?)\}\s*from\s*"npm:@imagemagick\/magick-wasm@[^"]+";/g,(_,names)=>"const {"+names+"}=globalThis.fixtureMagick;").replace(/from\s*"([^"]+)\.ts"/g,'from "$1.mjs"');
+ const compiled=ts.transpileModule(s,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;fs.writeFileSync(dest+"/"+dir+"/"+name.replace(/\.ts$/,".mjs"),compiled);
+ }}
+const modules={};for(const slug of fs.readdirSync(src).filter(s=>s!=="_shared")){loading=slug;modules[slug]=await import("file://"+dest+"/"+slug+"/index.mjs");}
+const w=modules["job-worker"];
+ck(sites===10&&handlers.size===6,"all ten explicit provider fetch sites routed through preparation wrapper");
+delete vars.BP_NETWORK_FIXTURE_ONLY;let rr=await handlers.get("job-worker")(new Request("http://fixture.invalid",{method:"POST"}));ck(rr.status===503,"preparation refuses non-fixture ingress");vars.BP_NETWORK_FIXTURE_ONLY="1";
+const create=(user,chat)=>"select public.bp_create_checkout_candidate("+[user,chat,"PEBISNIS DIGITAL TELEGRAM",100000,0,0,null,100000].map(lit).join(",")+")";
+const res=await Promise.all(Array.from({length:12},()=>asyncSql(create(uid(25),990000000000025)).then(JSON.parse)));
+ck(res.filter(x=>x.decision==="CREATED").length===1&&res.filter(x=>x.decision==="EXISTING").length===11,"12 concurrent checkout creations single order");
+ck(json(create(uid(5),990000000000005)).decision==="PAID_NO_REBILL","paid buyer protected at order creation");
+ck(json(create(uid(2),990000000000002)).decision==="REVIEW_HOLD","unresolved reservation blocks new checkout");
+let q=await w.ensureBuatQrisTransaction(row(17),{buatqris_enabled:true});ck(q.gateway_transaction_id&&q.gateway_requested_amount_idr===100000&&calls.filter(x=>x==="qris-create").length===1,"actual patched QRIS worker reserve mock response finish");
+await w.ensureBuatQrisTransaction(q,{buatqris_enabled:true});ck(calls.filter(x=>x==="qris-create").length===1,"existing QRIS worker reuses persisted invoice");
+await w.processPurchaseAccess({entity_id:oid(13)});ck(row(13).access_delivery_status==="SENT","actual patched access worker reserve token send ACK");
+const n=calls.length;await w.processPurchaseAccess({entity_id:oid(13)});ck(calls.length===n,"already sent access worker no replay");
+let p=await w.sendEpisodePhoto(token,990000000000017,"fixture/1.png","fixture");ck(p.message_id>0,"actual episode photo JSON egress");
+forcePhotoFallback=true;p=await w.sendEpisodePhoto(token,990000000000017,"fixture/1.png","fixture");ck(p.message_id>0&&calls.filter(x=>x==="sendPhoto").length===3,"actual episode photo explicit-reject multipart fallback");
+await w.telegramSendPhotoBytes(token,{chat_id:990000000000017,caption:"fixture",reply_markup:{inline_keyboard:[]}},new Uint8Array(128));ck(calls.filter(x=>x==="sendPhoto").length===4,"actual QRIS multipart photo egress");
+try{await w.createBrandedQrisPhoto(q,{buatqris_umkm_name:"fixture"});}catch{}ck(calls.includes("qris-image"),"actual QRIS image fetch fenced; image processing HOLD");
+await w.telegramCall(token,"deleteMessage",{chat_id:990000000000017,message_id:1});
+await w.telegramCall(token,"answerCallbackQuery",{callback_query_id:"fixture"});
+await w.telegramCall(token,"getChatMember",{chat_id:-990000001,user_id:990000000000017});
+ck(calls.includes("deleteMessage")&&calls.includes("answerCallbackQuery")&&calls.includes("getChatMember"),"actual Telegram delete callback membership fenced");
+try{await w.processPaymentProof(token,uid(18),990000000000018,{message_id:188},{fileId:"fixture-file",fileSize:256,mimeType:"image/png",mediaType:"PHOTO"},"fixture-delivery");}catch{}
+ck(calls.includes("file")&&uploaded===1&&row(18).status==="PENDING_VERIFICATION","actual proof worker download upload candidate RPC");
+const signed=async v=>{const body=JSON.stringify(v);return handlers.get("buatqris-webhook")(new Request("http://fixture.invalid",{method:"POST",headers:{"x-buatqris-signature":"sha256="+createHmac("sha256",secret).update(body).digest("hex")},body}));};
+rr=await signed({transaction_id:q.gateway_transaction_id,event:"payment.success",status:"success",amount:1,total_amount:1,is_test:false,paid_at:new Date().toISOString()});ck(rr.status===409&&row(17).status==="PENDING_PAYMENT","patched webhook propagates settlement REVIEW_HOLD");
+failNext=true;try{await w.ensureBuatQrisTransaction(row(19),{buatqris_enabled:true});}catch{}ck(row(19).gateway_transaction_id===null&&sql("select state from private.bp_checkout_access_operations where order_id="+lit(oid(19)))==="HOLD","actual QRIS ambiguous outcome quarantined");
+const before=calls.length;try{await w.ensureBuatQrisTransaction(row(19),{buatqris_enabled:true});}catch{}ck(calls.length===before,"worker retry cannot recreate ambiguous QRIS");
+ck((await control("inspect")).state.phase==="HOLD","shared fence remains HOLD after ambiguous provider outcome");
+try{await w.telegramCall(token,"sendMessage",{chat_id:990000000000017,text:"fixture"});}catch{}ck(calls.length===before,"actual worker egress denied while fence HOLD");
+console.log("BP_EGRESS_INTEGRATION_PASS "+JSON.stringify({explicit_sites:sites,actual_worker_functions:true,original_full_backend:false,actual_sent:0,actual_payments:0,live_locked:true}));
