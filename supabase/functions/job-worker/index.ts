@@ -973,6 +973,8 @@ async function sendCheckoutQrisPhoto(
       parse_mode: "HTML",
     }, brandedPhoto);
   } catch (error) {
+    // Never fall back to a second photo after an uncertain send.
+    if(error instanceof OutcomeUnknownError || (error instanceof TelegramApiError && error.outcomeUnknown)) throw error;
     console.warn("QRIS_BRANDING_FALLBACK", error instanceof Error ? error.message : "UNKNOWN");
     return await telegramFormattedCall<SentMessage>(token, "sendPhoto", {
       chat_id: chatId,
