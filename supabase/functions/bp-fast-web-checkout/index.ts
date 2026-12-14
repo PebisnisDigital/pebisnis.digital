@@ -11,7 +11,20 @@ function eq(a:string,b:string){if(a.length!==b.length)return false;let v=0;for(l
 function integer(v:unknown){if(typeof v!=="number"&&!(typeof v==="string"&&/^[0-9]+$/.test(v)))return null;const n=Number(v);return Number.isSafeInteger(n)&&n>=0?n:null;}
 function safeUrl(v:unknown){if(typeof v!=="string"||v.length>1000)return false;try{const u=new URL(v);return u.protocol==="https:"&&u.hostname==="app.buatqris.site"&&!u.username&&!u.password&&!u.port&&!u.hash;}catch{return false;}}
 async function config(){const {data,error}=await db.rpc("internal_get_buatqris_configuration");if(error||!data?.enabled||!data.account_id||!data.secret_token||!data.signing_secret||!/^qris_(one|two|three|four)$/.test(data.qris_method))throw Error("GATEWAY_CONFIG");return data;}
-async function provider(c:any,params:Record<string,string>){const body=new URLSearchParams({...params,account_id:c.account_id,secret_token:c.secret_token});const r=await fetch(API,{method:"POST",redirect:"error",headers:{"content-type":"application/x-www-form-urlencoded"},body,signal:AbortSignal.timeout(15000)});const x=await r.json();if(!r.ok||x?.success!==true||!x.data||typeof x.data!=="object")throw Error("GATEWAY_RESPONSE");return x.data;}
+const providerCodes=new Set(["GATEWAY_NETWORK","GATEWAY_TIMEOUT","GATEWAY_REDIRECT","GATEWAY_HTTP_401","GATEWAY_HTTP_403","GATEWAY_HTTP_400","GATEWAY_HTTP_404","GATEWAY_HTTP_422","GATEWAY_HTTP_429","GATEWAY_HTTP_5XX","GATEWAY_HTTP_OTHER","GATEWAY_INVALID_JSON","GATEWAY_REJECTED","GATEWAY_RESPONSE_SHAPE"]);
+function providerCode(e:unknown){return e instanceof Error&&providerCodes.has(e.message)?e.message:"PROVIDER_OUTCOME_HOLD";}
+async function provider(c:any,params:Record<string,string>){
+ const body=new URLSearchParams({...params,account_id:c.account_id,secret_token:c.secret_token});
+ let r:Response;
+ try{r=await fetch(API,{method:"POST",redirect:"manual",headers:{"content-type":"application/x-www-form-urlencoded","accept":"application/json"},body,signal:AbortSignal.timeout(15000)});}
+ catch(e){throw Error(e instanceof Error&&["TimeoutError","AbortError"].includes(e.name)?"GATEWAY_TIMEOUT":"GATEWAY_NETWORK");}
+ if(r.status>=300&&r.status<400)throw Error("GATEWAY_REDIRECT");
+ if(!r.ok)throw Error([400,401,403,404,422,429].includes(r.status)?"GATEWAY_HTTP_"+r.status:r.status>=500?"GATEWAY_HTTP_5XX":"GATEWAY_HTTP_OTHER");
+ let x:any;try{x=await r.json();}catch{throw Error("GATEWAY_INVALID_JSON");}
+ if(x?.success!==true)throw Error("GATEWAY_REJECTED");
+ if(!x.data||typeof x.data!=="object"||Array.isArray(x.data))throw Error("GATEWAY_RESPONSE_SHAPE");
+ return x.data;
+}
 async function row(access:string){const {data,error}=await db.from("bp_fast_web_orders").select("id,access_hash,mode,amount,total,provider_id,qr_url,payment_url,state,created_at,expires_at,paid_at").eq("access_hash",access).maybeSingle();if(error)throw Error("ORDER_READ");return data;}
 function publicRow(o:any){return {id:o.id,mode:o.mode,amount:o.amount,total:o.total,state:o.state,expires_at:o.expires_at,qr_url:o.state==="PENDING"?o.qr_url:null,payment_url:o.state==="PENDING"?o.payment_url:null,paid:o.state==="PAID"&&o.mode==="LIVE"};}
 async function setHold(id:string){await db.from("bp_fast_web_orders").update({state:"HOLD",updated_at:new Date().toISOString()}).eq("id",id).eq("state","CREATING");}
@@ -46,6 +59,15 @@ Deno.serve(async req=>{
    const {error}=await db.from("bp_fast_web_orders").select("id").limit(1);if(error)return json(503,{error:"ORDER_READ"});
    await config();return json(200,{ok:true,mode:cfg.mode,amount:PRICE,provider_verified:false});
   }
+  if(input.action==="provider_probe"){
+   if(cfg.mode!=="SANDBOX")return json(409,{error:"MODE_HOLD"});
+   const {data:old,error}=await db.from("purchase_orders").select("gateway_transaction_id").eq("payment_gateway","BUATQRIS").eq("gateway_is_test",true).eq("status","PAID").not("gateway_transaction_id","is",null).limit(1).maybeSingle();
+   if(error||!old?.gateway_transaction_id)return json(503,{error:"HISTORICAL_TEST_UNAVAILABLE"});
+   try{
+    const c=await config();const d=await provider(c,{action:"api_check_status",transaction_id:old.gateway_transaction_id});
+    return json(200,{ok:true,read_only:true,id_matches:d.transaction_id===old.gateway_transaction_id,test_confirmed:d.is_test===true,has_amount:integer(d.amount)!==null,has_total:integer(d.total_amount)!==null,status:["pending","success","expired","failed","cancelled"].includes(d.status)?d.status:null});
+   }catch(e){return json(503,{error:providerCode(e),read_only:true});}
+  }
   if(!hash.test(input.access_hash??""))return json(422,{error:"ACCESS"});
   let o=await row(input.access_hash);
   if(input.action==="lookup")return o?json(200,{ok:true,order:publicRow(o)}):json(404,{error:"NOT_FOUND"});
@@ -68,6 +90,7 @@ Deno.serve(async req=>{
   if(reserve)return json(409,{error:"ORDER_RESERVED_NO_RETRY"});
   try{
    const params:Record<string,string>={action:"api_create_qris",amount:String(PRICE),description:"PEBISNIS DIGITAL WEB "+input.id,qris_method:c.qris_method,callback_url:origin+"/functions/v1/"+SLUG+"/callback"};
+   if(typeof c.umkm_name==="string"&&c.umkm_name.trim())params.umkm_name=c.umkm_name.trim().slice(0,15);
    if(cfg.mode==="SANDBOX")params.test="1";
    const d=await provider(c,params);
    const total=integer(d.total_amount);
@@ -75,6 +98,6 @@ Deno.serve(async req=>{
    const {error}=await db.from("bp_fast_web_orders").update({provider_id:d.transaction_id,total,qr_url:d.qr_url,payment_url:d.payment_url,state:"PENDING",updated_at:new Date().toISOString()}).eq("id",input.id).eq("state","CREATING");
    if(error){await setHold(input.id);return json(503,{error:"PROVIDER_RESULT_HOLD"});}
    o=await row(input.access_hash);return o?json(200,{ok:true,order:publicRow(o)}):json(503,{error:"ORDER_READ"});
-  }catch{await setHold(input.id);return json(503,{error:"PROVIDER_OUTCOME_HOLD"});}
+  }catch(e){await setHold(input.id);return json(503,{error:providerCode(e)});}
  }catch{return json(503,{error:"UPSTREAM_HOLD"});}
 });

@@ -63,21 +63,11 @@ try{
  try{$fast->create(req($anon,'POST',['test'=>'1']));throw new RuntimeException('anonymous sandbox create accepted');}catch(HttpExceptionInterface $e){ck($e->getStatusCode()===403,'sandbox QRIS admin only');}
  $health=\App\Http\FastWeb::call(['action'=>'health']);
  $code=$health['error']??null;echo 'BP_FAST_WEB_HEALTH '.json_encode(['ok'=>($health['ok']??false)===true,'mode'=>in_array($health['mode']??null,['HOLD','SANDBOX','LIVE'],true)?$health['mode']:null,'code'=>is_string($code)&&preg_match('/^[A-Z0-9_]{1,64}$/D',$code)?$code:null,'provider_verified'=>false,'public_enabled'=>\App\Http\FastWeb::publicEnabled()])."\n";
- // A single sandbox-only provider probe, explicitly enabled by environment.
- if(getenv('BP_FAST_WEB_SANDBOX_SMOKE')==='1'&&($health['mode']??null)==='SANDBOX'&&! \App\Http\FastWeb::publicEnabled()){
-  $probeHash=hash('sha256','fast-launch-sandbox-provider-probe-2026-12-14-a');
-  $probeId='7c253139-b594-4933-82f9-11b545ca86d1';
-  $previous=\App\Http\FastWeb::call(['action'=>'lookup','access_hash'=>$probeHash]);
-  $probe=($previous['ok']??false)?$previous:(($previous['error']??'')==='NOT_FOUND'?\App\Http\FastWeb::call(['action'=>'create','id'=>$probeId,'access_hash'=>$probeHash,'mode'=>'SANDBOX']):$previous);
-  $order=$probe['order']??[];
-  $valid=($order['mode']??null)==='SANDBOX'&&($order['amount']??null)===100000&&($order['paid']??null)===false;
-  $qr=false;$qrStatus=0;$qrMime=null;
-  if($valid&&($order['state']??null)==='PENDING'&&is_string($order['qr_url']??null)&&preg_match('~^https://app\.buatqris\.site/[^\s]{1,980}$~D',$order['qr_url'])){
-   try{$img=\Illuminate\Support\Facades\Http::withOptions(['allow_redirects'=>false,'verify'=>true])->connectTimeout(5)->timeout(10)->get($order['qr_url']);$qrStatus=$img->status();$info=@getimagesizefromstring($img->body());$qrMime=$info['mime']??null;$qr=$img->ok()&&strlen($img->body())<2097152&&in_array($qrMime,['image/png','image/jpeg','image/webp'],true);}catch(\Throwable){}
-  }
-  $check=$valid&&($order['state']??null)==='PENDING'?\App\Http\FastWeb::call(['action'=>'check','access_hash'=>$probeHash]):[];
-  $diag=static fn($v)=>is_string($v)&&preg_match('/^[A-Z0-9_]{1,64}$/D',$v)?$v:null;
-  echo 'BP_FAST_QRIS_SANDBOX '.json_encode(['created'=>($probe['ok']??false)===true&&$valid&&in_array($order['state']??null,['PENDING','PAID'],true),'state'=>$diag($order['state']??null),'error'=>$diag($probe['error']??null),'qr_image'=>$qr,'qr_http'=>$qrStatus,'qr_mime'=>$qrMime,'status_check'=>($check['ok']??false)===true,'check_error'=>$diag($check['error']??null),'live_paid'=>false])."\n";
+ // Read-only provider diagnostic; no new QRIS is created while held attempts are unreconciled.
+ if(($health['mode']??null)==='SANDBOX'){
+  $probe=\App\Http\FastWeb::call(['action'=>'provider_probe']);
+  $code=$probe['error']??null;
+  echo 'BP_FAST_QRIS_READ_ONLY '.json_encode(['ok'=>($probe['ok']??false)===true,'error'=>is_string($code)&&preg_match('/^[A-Z0-9_]{1,64}$/D',$code)?$code:null,'id_matches'=>($probe['id_matches']??false)===true,'test_confirmed'=>($probe['test_confirmed']??false)===true,'has_amount'=>($probe['has_amount']??false)===true,'has_total'=>($probe['has_total']??false)===true,'status'=>in_array($probe['status']??null,['pending','success','expired','failed','cancelled'],true)?$probe['status']:null])."\n";
  }
  // Synthetic HTTP responses are confined to this test process. No real settlement is performed.
  $fixture=new Store('fast-web-fixture',new ArraySessionHandler(60));$fixture->start();
