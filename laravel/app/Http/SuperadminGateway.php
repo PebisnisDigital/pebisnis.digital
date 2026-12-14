@@ -30,6 +30,8 @@ final class SuperadminGateway{
    $url=html_entity_decode($m[3],ENT_QUOTES|ENT_HTML5,'UTF-8');$mapped=self::link($url);
    return $mapped===null?$m[0]:$m[1].'='.$m[2].htmlspecialchars($mapped,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8').$m[2];
   },$body);
+  // Reuse the main sidebar on the existing business dashboard, after upstream URL rewriting.
+  if(preg_match('~<aside class="sidebar">.*?</aside>~s',$body))$body=preg_replace_callback('~<aside class="sidebar">.*?</aside>~s',static fn()=>view('business.superadmin-sidebar',['tab'=>'module'])->render(),$body,1);
   $bar='<nav aria-label="Superadmin utama" class="panel"><a class="action-link" href="/admin">← Dashboard Superadmin</a> · <a href="/admin?menu=materi">365 Materi Original</a> · <a href="/admin?menu=member">Registry Original</a> · <a href="/admin?menu=pengaturan">Pengaturan</a> · LIVE OFF</nav>';
   if(preg_match('~<main\b[^>]*>~i',$body))$body=preg_replace('~(<main\b[^>]*>)~i','$1'.$bar,$body,1);
   else $body=preg_replace('~(<body\b[^>]*>)~i','$1'.$bar,$body,1);
@@ -66,7 +68,7 @@ final class SuperadminGateway{
   catch(\Throwable){abort(503,'Modul bisnis tidak tersedia. Tidak ada percobaan ulang otomatis.');}
   $remoteCsrf=$res->header('X-BP-Bridge-Csrf');$remoteCookie=$jar->getCookieByName(self::COOKIE)?->getValue();
   if(!is_string($remoteCsrf)||!preg_match('/^[A-Za-z0-9]{40}$/D',$remoteCsrf)||!is_string($remoteCookie)||$remoteCookie===''){
-   $r->session()->forget(self::SESSION);abort($res->status()===419?409:503,'Sesi modul belum terverifikasi. Buka ulang halaman atau gunakan admin cadangan.');
+   $r->session()->forget(self::SESSION);abort($res->status()===419?409:503,'Sesi modul belum terverifikasi. Buka ulang halaman dari Superadmin utama.');
   }
   $r->session()->put(self::SESSION,['cookie'=>$remoteCookie,'csrf'=>$remoteCsrf]);
   $status=$res->status();
