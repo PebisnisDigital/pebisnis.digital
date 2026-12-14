@@ -39,6 +39,7 @@ final class PilotWeb{
   }
   return redirect('/admin')->with('notice','Impor S3 dijadwalkan. Pantau status pada halaman ini.');
  }
+ public static function requireDemoAdmin(Request $r):void{self::guard($r);abort_unless(\App\Support\Business\CutoverRehearsal::liveLocked()&&getenv('BP_PILOT_SEND_FREE')==='0'&&getenv('BUSINESS_SEND_LIVE')==='0'&&getenv('BUSINESS_PAYMENT_LIVE')==='0'&&!P::control()->bot_id&&!P::control()->enabled&&P::inventory()===['episodes'=>365,'source'=>365],409);}
  private function migrationRegistry():\App\Support\Business\LegacyMemberRegistry{return new \App\Support\Business\LegacyMemberRegistry('/pilot-private/legacy-members');}
  private function migrationGuard(Request $r):void{
   self::guard($r);abort_unless(getenv('BP_PILOT_SEND_FREE')==='0'&&\App\Support\Business\PilotS3Import::status()['state']==='COMPLETE'&&P::inventory()===['episodes'=>365,'source'=>365]&&!P::control()->bot_id&&!P::control()->enabled,409,'Impor materi belum lengkap atau pilot tidak terkunci.');

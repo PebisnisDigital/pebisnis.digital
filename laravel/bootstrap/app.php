@@ -14,6 +14,13 @@ return Application::configure(basePath: dirname(__DIR__))
     Route::post('/activate',[\App\Http\PilotWeb::class,'activate'])->middleware('throttle:5,1');
     Route::post('/login',[\App\Http\PilotWeb::class,'login'])->middleware('throttle:5,1');
     Route::post('/logout',[\App\Http\PilotWeb::class,'logout']);
+    Route::get('/admin/demo-member',[\App\Http\PilotMemberLibrary::class,'demo'])->middleware('throttle:30,1')->name('bp.pilot.demo');
+    Route::post('/pilot/demo-member/run',[\App\Http\PilotMemberLibrary::class,'run'])->middleware('throttle:6,1')->name('bp.pilot.demo.run');
+    Route::get('/akses',[\App\Http\PilotMemberLibrary::class,'page'])->middleware('throttle:30,1')->name('bp.pilot.library');
+    Route::post('/pilot/library/redeem',[\App\Http\PilotMemberLibrary::class,'redeem'])->middleware('throttle:8,1');
+    Route::get('/pilot/library/data',[\App\Http\PilotMemberLibrary::class,'data'])->middleware('throttle:20,1');
+    Route::get('/pilot/library/image/{episode}',[\App\Http\PilotMemberLibrary::class,'image'])->whereNumber('episode')->middleware('throttle:480,1');
+    Route::post('/pilot/library/close',[\App\Http\PilotMemberLibrary::class,'close'])->middleware('throttle:10,1');
     Route::get('/admin/migrasi-member',[\App\Http\PilotWeb::class,'migration'])->middleware('throttle:30,1')->name('bp.pilot.migration');
     Route::post('/pilot/migration/lookup',[\App\Http\PilotWeb::class,'migrationLookup'])->middleware('throttle:20,1');
     Route::post('/pilot/migration/stage',[\App\Http\PilotWeb::class,'migrationStage'])->middleware('throttle:4,1');
