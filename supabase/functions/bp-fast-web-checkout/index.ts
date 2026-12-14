@@ -2,6 +2,7 @@ import { createClient } from "npm:@supabase/supabase-js@2.112.2";
 const origin=Deno.env.get("SUPABASE_URL")??"";
 function serverKey(){try{const x=JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS")??"{}");if(typeof x.default==="string")return x.default;}catch{}return Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")??"";}
 const db=createClient(origin,serverKey(),{auth:{persistSession:false,autoRefreshToken:false}});
+const ORIGINAL="6dd76a1e-40c2-4f77-918d-3ab30af1d201";
 const PRICE=100000,API="https://api.buatqris.site",SLUG="bp-fast-web-checkout";
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, hash=/^[a-f0-9]{64}$/;
 const json=(status:number,data:unknown)=>new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json","cache-control":"no-store"}});
@@ -25,8 +26,8 @@ async function provider(c:any,params:Record<string,string>){
  if(!x.data||typeof x.data!=="object"||Array.isArray(x.data))throw Error("GATEWAY_RESPONSE_SHAPE");
  return x.data;
 }
-async function row(access:string){const {data,error}=await db.from("bp_fast_web_orders").select("id,access_hash,mode,amount,total,provider_id,qr_url,payment_url,state,created_at,expires_at,paid_at,payment_method,transfer_bank,buyer_name,proof_received_at").eq("access_hash",access).maybeSingle();if(error)throw Error("ORDER_READ");return data;}
-function publicRow(o:any){return {id:o.id,payment_method:o.payment_method,bank:o.transfer_bank,buyer_name:o.buyer_name,proof_received:!!o.proof_received_at,mode:o.mode,amount:o.amount,total:o.total,state:o.state,expires_at:o.expires_at,qr_url:o.state==="PENDING"?o.qr_url:null,payment_url:o.state==="PENDING"?o.payment_url:null,paid:o.state==="PAID"&&o.mode==="LIVE"};}
+async function row(access:string){const {data,error}=await db.from("bp_fast_web_orders").select("id,access_hash,mode,amount,total,provider_id,qr_url,payment_url,state,created_at,expires_at,paid_at,payment_method,transfer_bank,transfer_account,transfer_holder,buyer_name,proof_received_at").eq("access_hash",access).maybeSingle();if(error)throw Error("ORDER_READ");return data;}
+function publicRow(o:any){return {id:o.id,payment_method:o.payment_method,bank:o.transfer_bank,bank_account:o.transfer_account,bank_holder:o.transfer_holder,buyer_name:o.buyer_name,proof_received:!!o.proof_received_at,mode:o.mode,amount:o.amount,total:o.total,state:o.state,expires_at:o.expires_at,qr_url:o.state==="PENDING"?o.qr_url:null,payment_url:o.state==="PENDING"?o.payment_url:null,paid:o.state==="PAID"&&o.mode==="LIVE"};}
 async function setHold(id:string){await db.from("bp_fast_web_orders").update({state:"HOLD",updated_at:new Date().toISOString()}).eq("id",id).eq("state","CREATING");}
 function matches(o:any,p:any){return p&&p.transaction_id===o.provider_id&&p.status==="success"&&p.is_test===(o.mode==="SANDBOX")&&integer(p.amount)===o.amount&&integer(p.total_amount)===o.total&&typeof p.paid_at==="string"&&Number.isFinite(Date.parse(p.paid_at))&&Date.parse(p.paid_at)>=Date.parse(o.created_at)-60000&&Date.parse(p.paid_at)<=Date.parse(o.expires_at)&&Date.parse(p.paid_at)<=Date.now()+60000;}
 async function settle(o:any,p:any){if(!matches(o,p))return false;if(o.state==="PAID")return true;if(o.state!=="PENDING")return false;const {data,error}=await db.from("bp_fast_web_orders").update({state:"PAID",paid_at:p.paid_at,updated_at:new Date().toISOString()}).eq("id",o.id).eq("state","PENDING").eq("provider_id",o.provider_id).select("id").maybeSingle();if(error)throw Error("SETTLEMENT_WRITE");return !!data;}
@@ -68,6 +69,60 @@ Deno.serve(async req=>{
     return json(200,{ok:true,read_only:true,id_matches:d.transaction_id===old.gateway_transaction_id,test_confirmed:d.is_test===true,has_amount:integer(d.amount)!==null,has_total:integer(d.total_amount)!==null,status:["pending","success","expired","failed","cancelled"].includes(d.status)?d.status:null});
    }catch(e){return json(503,{error:providerCode(e),read_only:true});}
   }
+  if(input.action==="public_quote"){
+   const {data:b,error}=await db.from("bp_business_registry_v3").select("price,banks,updated_at").eq("id",ORIGINAL).eq("kind","ORIGINAL").single();
+   if(error||!b||cfg.mode!=="MANUAL")return json(503,{error:"SALES_HOLD"});
+   return json(200,{ok:true,...b});
+  }
+  // All registry operations use the existing private server bridge key.
+  // Laravel authorizes the selected role and tenant before calling these actions.
+  const publicFields="id,kind,name,owner_name,admin_email,admin_enabled,bot_username,bot_id,price,banks,state,updated_at,created_at";
+  if(input.action==="business_list"){
+   const {data,error}=await db.from("bp_business_registry_v3").select(publicFields).order("kind").order("created_at");
+   return error?json(503,{error:"REGISTRY_READ"}):json(200,{ok:true,businesses:data??[]});
+  }
+  if(input.action==="business_get"||input.action==="business_auth"){
+   if(input.action==="business_get"&&!uuid.test(input.id??""))return json(422,{error:"ID"});
+   let query=db.from("bp_business_registry_v3").select(publicFields+",password_hash,qris_enc").limit(1);
+   if(input.action==="business_auth"){
+    query=query.eq("kind","PARTNER").eq("admin_enabled",true);
+    if(uuid.test(input.id??""))query=query.eq("id",input.id);
+    else if(typeof input.email==="string"&&input.email.length<=190)query=query.eq("admin_email",input.email.toLowerCase().trim());
+    else return json(422,{error:"IDENTITY"});
+   }else query=query.eq("id",input.id);
+   const {data:b,error}=await query.maybeSingle();if(error||!b)return json(404,{error:"BUSINESS_NOT_FOUND"});
+   const {password_hash,qris_enc,...safe}=b as any;
+   return json(200,{ok:true,business:{...safe,qris_configured:!!qris_enc},...(input.action==="business_auth"?{password_hash}:{})});
+  }
+  if(input.action==="business_create"){
+   if(!uuid.test(input.id??"")||input.id===ORIGINAL||typeof input.name!=="string"||input.name.trim().length<2||input.name.length>100||typeof input.owner_name!=="string"||input.owner_name.trim().length<2||input.owner_name.length>100||typeof input.admin_email!=="string"||input.admin_email.length>190||!input.admin_email.includes("@")||typeof input.password_hash!=="string"||!/^\$2[aby]\$[0-9]{2}\$[./A-Za-z0-9]{53}$/.test(input.password_hash)||typeof input.bot_username!=="string"||!/^[a-z][a-z0-9_]{4,31}bot$/i.test(input.bot_username)||input.bot_username.toLowerCase()==="pebisnis_digital_bot"||typeof input.bot_id!=="string"||!/^[1-9][0-9]{5,15}$/.test(input.bot_id)||input.bot_id==="9215947496"||typeof input.bot_token_enc!=="string"||input.bot_token_enc.length<40||input.bot_token_enc.length>4000)return json(422,{error:"BUSINESS_INPUT"});
+   const {error}=await db.from("bp_business_registry_v3").insert({id:input.id,kind:"PARTNER",name:input.name.trim(),owner_name:input.owner_name.trim(),admin_email:input.admin_email.toLowerCase().trim(),password_hash:input.password_hash,bot_username:input.bot_username.toLowerCase(),bot_id:input.bot_id,bot_token_enc:input.bot_token_enc,state:"DRAFT"});
+   return error?json(409,{error:"BUSINESS_CONFLICT"}):json(200,{ok:true});
+  }
+  if(input.action==="business_owner"){
+   if(!uuid.test(input.id??"")||input.id===ORIGINAL||typeof input.owner_name!=="string"||input.owner_name.trim().length<2||input.owner_name.length>100||typeof input.admin_email!=="string"||input.admin_email.length>190||!input.admin_email.includes("@")||typeof input.admin_enabled!=="boolean"||typeof input.expected_at!=="string")return json(422,{error:"OWNER_INPUT"});
+   const change:any={owner_name:input.owner_name.trim(),admin_email:input.admin_email.toLowerCase().trim(),admin_enabled:input.admin_enabled,updated_at:new Date().toISOString()};
+   if(input.password_hash){if(typeof input.password_hash!=="string"||!/^\$2[aby]\$[0-9]{2}\$[./A-Za-z0-9]{53}$/.test(input.password_hash))return json(422,{error:"PASSWORD_HASH"});change.password_hash=input.password_hash;}
+   const {data,error}=await db.from("bp_business_registry_v3").update(change).eq("id",input.id).eq("kind","PARTNER").eq("state","DRAFT").eq("updated_at",input.expected_at).select("id").maybeSingle();
+   return error||!data?json(409,{error:"OWNER_CONFLICT"}):json(200,{ok:true});
+  }
+  if(input.action==="business_settings"){
+   if(!uuid.test(input.id??"")||typeof input.expected_at!=="string"||!Number.isFinite(Date.parse(input.expected_at)))return json(422,{error:"SETTINGS_INPUT"});
+   const changes:any={updated_at:new Date().toISOString()};
+   if(input.section==="payment"){
+    const p=integer(input.price);
+    if(p===null||p<1000||p>100000000||!input.banks||typeof input.banks!=="object"||Array.isArray(input.banks))return json(422,{error:"PAYMENT_INPUT"});
+    const banks:any={};for(const [key,raw] of Object.entries(input.banks)){const b=raw as any;if(!["BCA","MANDIRI"].includes(key)||!b||typeof b.account!=="string"||!/^[0-9]{5,30}$/.test(b.account)||typeof b.holder!=="string"||b.holder.trim().length<2||b.holder.length>100)return json(422,{error:"BANK_INPUT"});banks[key]={account:b.account,holder:b.holder.trim()};}
+    if(!Object.keys(banks).length)return json(422,{error:"BANK_REQUIRED"});
+    if(input.id===ORIGINAL&&cfg.mode!=="MANUAL")return json(409,{error:"SALES_HOLD"});
+    changes.price=p;changes.banks=banks;
+   }else if(input.section==="qris"){
+    if(typeof input.qris_enc!=="string"||input.qris_enc.length<40||input.qris_enc.length>8000)return json(422,{error:"QRIS_INPUT"});
+    changes.qris_enc=input.qris_enc;
+   }else return json(422,{error:"SECTION"});
+   const {data,error}=await db.from("bp_business_registry_v3").update(changes).eq("id",input.id).eq("updated_at",input.expected_at).select("id").maybeSingle();
+   return error||!data?json(409,{error:"SETTINGS_CONFLICT"}):json(200,{ok:true});
+  }
   if(input.action==="admin_snapshot"){
    const page=integer(input.page??0);
    if(page===null||page>1000)return json(422,{error:"PAGE"});
@@ -76,7 +131,7 @@ Deno.serve(async req=>{
    return json(200,data);
   }
   if(input.action==="manual_list"){
-   const {data,error}=await db.from("bp_fast_web_orders").select("id,buyer_name,transfer_bank,amount,state,mode,created_at,proof_received_at,reviewed_at,bank_verified_reference,reporting_class,updated_at,telegram_user_id").eq("payment_method","TRANSFER").order("created_at",{ascending:false}).limit(100);
+   const {data,error}=await db.from("bp_fast_web_orders").select("id,buyer_name,transfer_bank,transfer_account,transfer_holder,amount,state,mode,created_at,proof_received_at,reviewed_at,bank_verified_reference,reporting_class,updated_at,telegram_user_id").eq("payment_method","TRANSFER").order("created_at",{ascending:false}).limit(100);
    return error?json(503,{error:"ORDER_READ"}):json(200,{ok:true,orders:data??[]});
   }
   if(input.action==="admin_order_change"){
@@ -117,9 +172,10 @@ Deno.serve(async req=>{
    if(cfg.mode!=="MANUAL"||!uuid.test(input.id??"")||!hash.test(input.access_hash??"")||!hash.test(input.proof_hash??"")||!["BCA","MANDIRI"].includes(input.bank)||typeof input.name!=="string"||input.name.trim().length<2||input.name.trim().length>100)return json(422,{error:"MANUAL_INPUT"});
    const prior=await row(input.access_hash);
    if(prior)return prior.payment_method==="TRANSFER"?json(200,{ok:true,order:publicRow(prior)}):json(409,{error:"ORDER_CONFLICT"});
-   const now=new Date();
-   const {error}=await db.from("bp_fast_web_orders").insert({id:input.id,access_hash:input.access_hash,proof_hash:input.proof_hash,mode:"LIVE",payment_method:"TRANSFER",transfer_bank:input.bank,buyer_name:input.name.trim(),amount:PRICE,total:PRICE,state:"PENDING",created_at:now.toISOString(),expires_at:new Date(now.getTime()+7*86400000).toISOString()});
-   if(error)return json(409,{error:"ORDER_RESERVED_NO_RETRY"});
+   const quote=integer(input.expected_price??PRICE),revision=input.expected_at??null;
+   if(quote===null||quote<1000||quote>100000000||revision!==null&&(typeof revision!=="string"||!Number.isFinite(Date.parse(revision))))return json(422,{error:"QUOTE_INPUT"});
+   const {data:made,error}=await db.rpc("bp_original_manual_create_v3",{p_id:input.id,p_access:input.access_hash,p_proof:input.proof_hash,p_name:input.name.trim(),p_bank:input.bank,p_price:quote,p_revision:revision});
+   if(error||!made?.ok)return json(409,{error:made?.error??"ORDER_RESERVED_NO_RETRY"});
    const created=await row(input.access_hash);return created?json(200,{ok:true,order:publicRow(created)}):json(503,{error:"ORDER_READ"});
   }
   if(!hash.test(input.access_hash??""))return json(422,{error:"ACCESS"});
