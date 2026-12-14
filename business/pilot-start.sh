@@ -15,7 +15,7 @@ export PORT=80
 printf 'upload_max_filesize=110M\npost_max_size=115M\nmemory_limit=256M\nmax_execution_time=240\n' > /usr/local/etc/php/conf.d/pilot-uploads.ini
 php /var/www/html/artisan business:pilot-check
 php /opt/pebisnis-business/pilot-csv-selftest.php
-install -d -m 0700 -o www-data -g www-data /pilot-private/legacy-members /pilot-private/runtime-lab
+install -d -m 0700 -o www-data -g www-data /pilot-private/legacy-members /pilot-private/runtime-lab /pilot-private/cross-system-fence
 php /opt/pebisnis-business/pilot-legacy-member-selftest.php
 php /opt/pebisnis-business/pilot-migration-control-selftest.php
 su -s /bin/sh www-data -c 'php /opt/pebisnis-business/pilot-migration-control-audit.php'
@@ -34,6 +34,7 @@ su -s /bin/sh www-data -c 'php /opt/pebisnis-business/pilot-transport-test.php'
 su -s /bin/sh www-data -c 'php /opt/pebisnis-business/pilot-security-load-test.php'
 su -s /bin/sh www-data -c 'php /opt/pebisnis-business/pilot-final-delta-audit.php'
 su -s /bin/sh www-data -c 'php /opt/pebisnis-business/pilot-provider-fence-test.php'
+su -s /bin/sh www-data -c 'php /opt/pebisnis-business/pilot-cross-system-test.php'
 # PHP Apache requires prefork; enforce a single MPM before starting the worker.
 a2dismod mpm_event mpm_worker >/dev/null 2>&1 || true
 a2enmod mpm_prefork >/dev/null 2>&1
