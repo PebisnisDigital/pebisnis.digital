@@ -2720,7 +2720,12 @@ async function fastDailyTick(controls:EmergencyControls){
   const res=await supabase.from("bp_fast_daily_deliveries").insert({user_id:uid,workspace_id:wid,chat_id:chat,episode,state:"RESERVED"}).select("id").single();
   if(res.error||!res.data){
    if(res.error?.code==="23505"){
-    await supabase.from("bp_fast_daily_subscriptions").update({state:"HOLD"}).eq("workspace_id",wid).eq("user_id",uid).eq("next_episode",episode).eq("state","ACTIVE");continue;
+    // Another invocation owns this episode. Never interrupt an active reservation.
+    const previous=await supabase.from("bp_fast_daily_deliveries").select("state,created_at").eq("user_id",uid).eq("episode",episode).maybeSingle();
+    if(!previous.error&&previous.data&&(previous.data.state!=="RESERVED"||Date.now()-Date.parse(previous.data.created_at)>600000)){
+     await supabase.from("bp_fast_daily_subscriptions").update({state:"HOLD"}).eq("workspace_id",wid).eq("user_id",uid).eq("next_episode",episode).eq("state","ACTIVE");
+    }
+    continue;
    }
    throw Error("DAILY_RESERVE");
   }
