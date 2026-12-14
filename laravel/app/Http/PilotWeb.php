@@ -9,6 +9,12 @@ final class PilotWeb{
  private static function email():string{$v=strtolower(trim((string)getenv('BUSINESS_ADMIN_EMAIL')));abort_unless(filter_var($v,FILTER_VALIDATE_EMAIL),503);return $v;}
  private static function authed(Request $r):bool{$a=self::row();return $a!==null&&$a->activated_at!==null&&$a->email===self::email()&&is_string($a->password_hash)&&is_string($r->session()->get('pilot_admin'))&&hash_equals(hash_hmac('sha256',$a->email,$a->password_hash),$r->session()->get('pilot_admin'));}
  private static function guard(Request $r):void{abort_unless(self::authed($r),403);}
+ public static function loginFor(Request $r,string $target){
+  abort_unless(in_array($target,['/superadmin/mitra','/superadmin/kemitraan'],true),400);
+  $r->session()->forget(['bp_cs_after_login','bp_transfer_after_login','bp_checkout_after_login']);
+  $r->session()->put('bp_superadmin_after_login',$target);
+  return redirect('/superadmin')->with('notice','Masuk sebagai Superadmin untuk membuka halaman ini.');
+ }
  public static function bridgePrincipal(Request $r):string{self::guard($r);abort_unless(getenv('BUSINESS_SEND_LIVE')==='0'&&getenv('BUSINESS_PAYMENT_LIVE')==='0'&&getenv('BP_PILOT_SEND_FREE')==='0',409);return self::email();}
  private static function setupReady():bool{$code=(string)getenv('BP_PILOT_SETUP_CODE');$until=strtotime((string)getenv('BP_PILOT_SETUP_EXPIRES'));return strlen($code)>=32&&strlen($code)<=128&&$until!==false&&$until>time()&&$until<=time()+86400;}
  public function page(Request $r){
@@ -34,7 +40,7 @@ final class PilotWeb{
   $a=self::row();$d=$r->validate(['email'=>'required|email|max:190','password'=>'required|string|max:72']);
   abort_if(RateLimiter::tooManyAttempts('pilot-login',5),429);RateLimiter::hit('pilot-login',300);
   abort_unless($a->activated_at!==null&&is_string($a->password_hash)&&hash_equals(self::email(),strtolower($d['email']))&&strlen($d['password'])<=72&&!str_contains($d['password'],"\0")&&password_verify($d['password'],$a->password_hash),403,'Email atau password tidak sesuai.');
-  RateLimiter::clear('pilot-login');$r->session()->regenerate();$r->session()->put('pilot_admin',hash_hmac('sha256',$a->email,$a->password_hash));$cs=$r->session()->pull('bp_cs_after_login',false)===true;$transfer=$r->session()->pull('bp_transfer_after_login',false)===true;$checkout=$r->session()->pull('bp_checkout_after_login',false)===true;$r->session()->forget(['bp_original_bot_admin','bp_partner_id','bp_partner_sig','bp_magic_business','bp_magic_epoch','bp_magic_until']);return redirect($cs?'/admin/cs':($transfer?'/admin/transfer':($checkout?'/checkout?uji=1':'/superadmin')));
+  RateLimiter::clear('pilot-login');$r->session()->regenerate();$r->session()->put('pilot_admin',hash_hmac('sha256',$a->email,$a->password_hash));$cs=$r->session()->pull('bp_cs_after_login',false)===true;$transfer=$r->session()->pull('bp_transfer_after_login',false)===true;$checkout=$r->session()->pull('bp_checkout_after_login',false)===true;$r->session()->forget(['bp_original_bot_admin','bp_partner_id','bp_partner_sig','bp_magic_business','bp_magic_epoch','bp_magic_until']);$target=$r->session()->pull('bp_superadmin_after_login');if(in_array($target,['/superadmin/mitra','/superadmin/kemitraan'],true))return redirect($target);return redirect($cs?'/admin/cs':($transfer?'/admin/transfer':($checkout?'/checkout?uji=1':'/superadmin')));
  }
  public function logout(Request $r){self::guard($r);$r->session()->invalidate();$r->session()->regenerateToken();return redirect('/superadmin');}
  public function import(Request $r){self::guard($r);abort_if(in_array(\App\Support\Business\PilotS3Import::status()['state'],['QUEUED','FAILED'],true),409,'Impor S3 sedang tersedia.');$r->validate(['bundle'=>'required|file|max:112640','confirm'=>'accepted']);P::import($r->file('bundle')->getRealPath());return redirect('/admin?menu=pengaturan')->with('notice','365 episode dan media berhasil diverifikasi dan dipublikasikan untuk pilot.');}

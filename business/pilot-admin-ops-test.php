@@ -108,7 +108,10 @@ try{
  ck(\App\Http\BotAdmin::originalSignedIn(req($botOnly))&&!\App\Http\PilotWeb::isSignedIn(req($botOnly)),'Original admin role is separate from platform role');
  $botPage=$botAdmin->page(req($botOnly))->render();
  ck(str_contains($botPage,'Admin Bot')&&str_contains($botPage,'Harga Produk')&&!str_contains($botPage,'Mitra Bisnis'),'bot admin dashboard uses own navigation');
- try{$botAdmin->partners(req($botOnly));throw new RuntimeException('bot admin opened platform partners');}catch(HttpExceptionInterface $e){ck($e->getStatusCode()===403,'bot admin denied platform partners');}
+ $partnerGate=$botAdmin->partners(req($botOnly));ck($partnerGate->getStatusCode()===302&&str_ends_with($partnerGate->getTargetUrl(),'/superadmin')&&$botOnly->pull('bp_superadmin_after_login')==='/superadmin/mitra','bot admin redirected to Superadmin login without platform access');
+ $anonGate=$botAdmin->partners(req($anon));ck($anonGate->getStatusCode()===302&&$anon->pull('bp_superadmin_after_login')==='/superadmin/mitra','anonymous partners redirects to login');
+ $salesGate=(new \App\Http\Partnership())->admin(req($anon));ck($salesGate->getStatusCode()===302&&$anon->pull('bp_superadmin_after_login')==='/superadmin/kemitraan','anonymous partnership sales redirects to login');
+ echo "BP_SUPERADMIN_LOGIN_REDIRECT_PASS\n";
   $ownInbox=$realCs->page(req($botOnly));
  ck($ownInbox instanceof \Illuminate\View\View&&$ownInbox->name()==='business.original-cs','Original bot admin can open own CS');
  $otherTenant=new Store('other-tenant-test',new ArraySessionHandler(60));$otherTenant->start();$otherTenant->put('bp_partner_id','00000000-0000-0000-0000-000000000001');$otherTenant->put('bp_partner_sig','invalid');

@@ -22,7 +22,7 @@ final class Partnership{
   $res=self::call('create',$p);
   return redirect('/kemitraan')->with('notice',($res['ok']??false)?'Pendaftaran diterima. Ikuti instruksi pada pesanan ini.':'Pendaftaran belum terkonfirmasi. Jangan melakukan transfer sebelum pesanan muncul.');
  }
- public function admin(Request $r){self::guard($r);return view('business.partnership-admin',['data'=>self::call('admin_list')]);}
+ public function admin(Request $r){if(!PilotWeb::isSignedIn($r))return PilotWeb::loginFor($r,'/superadmin/kemitraan');self::guard($r);return view('business.partnership-admin',['data'=>self::call('admin_list')]);}
  public function configure(Request $r){
   self::guard($r);
   $d=$r->validate(['price'=>'required|integer|min:1000|max:1000000000','bank'=>'required|string|min:2|max:40','account'=>'required|regex:/^[0-9]{5,30}$/D','holder'=>'required|string|min:2|max:100','expected_at'=>'required|date','enabled'=>'required|in:0,1','confirm'=>'accepted']);

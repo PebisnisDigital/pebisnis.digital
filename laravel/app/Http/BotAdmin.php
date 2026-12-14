@@ -163,6 +163,7 @@ final class BotAdmin{
   $res=self::call($p);return redirect('/admin?menu='.($d['section']==='qris'?'qris':'harga'))->with('notice',($res['ok']??false)?($d['section']==='qris'?'Konfigurasi BuatQRIS tersimpan terenkripsi. Aktivasi menunggu verifikasi.':'Harga dan rekening diperbarui. Order lama tidak berubah.'):'Perubahan ditolak atau sudah berubah. Muat ulang dan coba lagi.');
  }
  public function partners(Request $r){
+  if(!PilotWeb::isSignedIn($r))return PilotWeb::loginFor($r,'/superadmin/mitra');
   self::super($r);$res=self::call(['action'=>'business_list']);
   return view('business.platform-partners',['businesses'=>$res['businesses']??[],'available'=>($res['ok']??false)===true,'magic'=>$r->session()->pull('partner_magic_once')]);
  }
