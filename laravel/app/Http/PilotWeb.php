@@ -33,7 +33,7 @@ final class PilotWeb{
   $a=self::row();$d=$r->validate(['email'=>'required|email|max:190','password'=>'required|string|max:72']);
   abort_if(RateLimiter::tooManyAttempts('pilot-login',5),429);RateLimiter::hit('pilot-login',300);
   abort_unless($a->activated_at!==null&&is_string($a->password_hash)&&hash_equals(self::email(),strtolower($d['email']))&&strlen($d['password'])<=72&&!str_contains($d['password'],"\0")&&password_verify($d['password'],$a->password_hash),403,'Email atau password tidak sesuai.');
-  RateLimiter::clear('pilot-login');$r->session()->regenerate();$r->session()->put('pilot_admin',hash_hmac('sha256',$a->email,$a->password_hash));return redirect('/admin');
+  RateLimiter::clear('pilot-login');$r->session()->regenerate();$r->session()->put('pilot_admin',hash_hmac('sha256',$a->email,$a->password_hash));return redirect($r->session()->pull('bp_checkout_after_login',false)===true?'/checkout?uji=1':'/admin');
  }
  public function logout(Request $r){self::guard($r);$r->session()->invalidate();$r->session()->regenerateToken();return redirect('/admin');}
  public function import(Request $r){self::guard($r);abort_if(in_array(\App\Support\Business\PilotS3Import::status()['state'],['QUEUED','FAILED'],true),409,'Impor S3 sedang tersedia.');$r->validate(['bundle'=>'required|file|max:112640','confirm'=>'accepted']);P::import($r->file('bundle')->getRealPath());return redirect('/admin?menu=pengaturan')->with('notice','365 episode dan media berhasil diverifikasi dan dipublikasikan untuk pilot.');}
@@ -46,6 +46,7 @@ final class PilotWeb{
   }
   return redirect('/admin?menu=pengaturan')->with('notice','Impor S3 dijadwalkan. Pantau status pada halaman ini.');
  }
+ public static function isSignedIn(Request $r):bool{return self::authed($r);}
  public static function requireDemoAdmin(Request $r):void{self::guard($r);abort_unless(\App\Support\Business\CutoverRehearsal::liveLocked()&&getenv('BP_PILOT_SEND_FREE')==='0'&&getenv('BUSINESS_SEND_LIVE')==='0'&&getenv('BUSINESS_PAYMENT_LIVE')==='0'&&!P::control()->bot_id&&!P::control()->enabled&&P::inventory()===['episodes'=>365,'source'=>365],409);}
  private function migrationRegistry():\App\Support\Business\LegacyMemberRegistry{return new \App\Support\Business\LegacyMemberRegistry('/pilot-private/legacy-members');}
  private function migrationGuard(Request $r):void{

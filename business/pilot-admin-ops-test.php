@@ -54,6 +54,9 @@ try{
  $v=$do('unblock',['slot'=>2]);ck($v['s']['members'][D::uid(2)]['status']==='PENDING','unblock requires recheck');$v=$do('advance');ck($v['s']['deliveries'][D::uid(0).':3']['state']==='DELETED','24 hour virtual deletion');
  $v=$do('stop');$count=count($v['s']['events']);$v=$do('reply',['slot'=>0,'text'=>'Tidak boleh terkirim']);ck($v['s']['stop']&&count($v['s']['events'])===$count,'emergency prevents send');
  $fast=new \App\Http\FastWeb();
+ $loginRequest=req($anon);$loginRequest->query->set('uji','1');$loginRedirect=$fast->checkout($loginRequest);
+ ck($loginRedirect->getStatusCode()===302&&str_ends_with($loginRedirect->getTargetUrl(),'/admin')&&$anon->pull('bp_checkout_after_login')===true,'anonymous sandbox GET redirects to admin login');
+
  $public=$fast->checkout(req($anon))->render();ck(str_contains($public,'Pembayaran belum aktif')&&!str_contains($public,'action="/checkout/create"'),'website checkout public locked');
  $access=$fast->page(req($anon))->render();ck(str_contains($access,'Kode akses cadangan'),'stable /akses recovery shell renders');
  try{$fast->data(req($anon));throw new RuntimeException('anonymous library accepted');}catch(HttpExceptionInterface $e){ck($e->getStatusCode()===403,'unpaid web catalog denied');}
