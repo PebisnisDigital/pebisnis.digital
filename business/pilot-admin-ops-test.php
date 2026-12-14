@@ -13,6 +13,17 @@ try{
  $super=new \App\Http\PilotWeb();$anon=new Store('super-anon',new ArraySessionHandler(60));$anon->start();ck($super->page(req($anon))->name()==='business.pilot-login','superadmin anonymous gets login');
  \Illuminate\Support\Facades\View::share('errors',new \Illuminate\Support\ViewErrorBag());
  $clean=$super->page(req($s))->render();ck(str_contains($clean,'superadmin-clean.css')&&str_contains($clean,'clean-welcome')&&str_contains($clean,'Aksi cepat')&&!str_contains($clean,'Migration Control Center'),'clean dashboard renders without technical clutter');
+ // CS auto-read needs same-origin script and fetch; other admin pages remain script-denied.
+ $csRoute=(new \Illuminate\Routing\Route(['GET'],'admin/cs',fn()=>null))->name('bp.pilot.original-cs');
+ $csReq=req($s);$csReq->setRouteResolver(fn()=>$csRoute);
+ $csCsp=\App\Http\SecurityHeaders::apply($csReq,response('ok'))->headers->get('Content-Security-Policy');
+ ck(str_contains($csCsp,"script-src 'self'")&&str_contains($csCsp,"connect-src 'self'")&&str_contains($csCsp,"default-src 'none'")&&str_contains($csCsp,"frame-ancestors 'none'"),'CS same-origin auto-read script and fetch permitted');
+ $otherRoute=(new \Illuminate\Routing\Route(['GET'],'admin',fn()=>null))->name('bp.test.other-admin');
+ $otherReq=req($s);$otherReq->setRouteResolver(fn()=>$otherRoute);
+ $otherCsp=\App\Http\SecurityHeaders::apply($otherReq,response('ok'))->headers->get('Content-Security-Policy');
+ ck(!str_contains($otherCsp,'script-src')&&!str_contains($otherCsp,'connect-src'),'unrelated admin CSP unchanged');
+ ck(is_file(public_path('cs-read-status.js'))&&str_contains(file_get_contents(public_path('cs-read-status.js')),'new FormData(form)'),'CS auto-read script present');
+ echo "BP_CS_READ_CSP_PASS\n";
  // Live CS diagnostics: no actual send, provider status and unknown recipient only.
  $realCs=new \App\Http\OriginalCs();$anonCs=$realCs->page(req($anon));
  ck($anonCs->getStatusCode()===302&&$anon->pull('bp_cs_after_login')===true,'anonymous CS GET redirects to login');
