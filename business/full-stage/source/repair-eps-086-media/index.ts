@@ -1,0 +1,1 @@
+Deno.serve(()=>new Response("Repair completed; endpoint disabled.",{status:410}));

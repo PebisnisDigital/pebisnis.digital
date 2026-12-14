@@ -36,6 +36,8 @@ su -s /bin/sh www-data -c 'php /opt/pebisnis-business/pilot-final-delta-audit.ph
 su -s /bin/sh www-data -c 'php /opt/pebisnis-business/pilot-provider-fence-test.php'
 su -s /bin/sh www-data -c 'php /opt/pebisnis-business/pilot-cross-system-test.php'
 su -s /bin/sh www-data -c 'php /opt/pebisnis-business/pilot-network-stage-test.php'
+# Optional fidelity gate must never unlock production; failure is visible in logs.
+if su -s /bin/sh www-data -c 'sh /opt/pebisnis-business/full-stage/run.sh'; then echo BP_FULL_STAGE_REHEARSAL_PASS; else echo BP_FULL_STAGE_REHEARSAL_HOLD; fi
 # PHP Apache requires prefork; enforce a single MPM before starting the worker.
 a2dismod mpm_event mpm_worker >/dev/null 2>&1 || true
 a2enmod mpm_prefork >/dev/null 2>&1
