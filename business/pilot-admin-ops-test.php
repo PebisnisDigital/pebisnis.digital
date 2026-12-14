@@ -20,7 +20,7 @@ try{
  if(getenv('BP_SUPERADMIN_BRIDGE_KEY')!==false){
   $gw=new \App\Http\SuperadminGateway();
   $direct=\Illuminate\Support\Facades\Http::withOptions(['allow_redirects'=>false])->connectTimeout(5)->timeout(20)->get(\App\Http\SuperadminGateway::ORIGIN.'/admin');
-  ck($direct->status()===302&&$direct->header('Location')==='https://v3-pilot-preflight-staging.up.railway.app/admin','single admin old browser entry redirects');
+  ck($direct->status()===302&&$direct->header('Location')==='https://pebisnisdigital.up.railway.app/admin','single admin old browser entry redirects');
   $direct=\Illuminate\Support\Facades\Http::withOptions(['allow_redirects'=>false])->connectTimeout(5)->timeout(20)->post(\App\Http\SuperadminGateway::ORIGIN.'/admin/mitra',[]);
   ck($direct->status()===403,'single admin old direct writes denied');
   try{$gw->page(req($anon));throw new RuntimeException('anonymous gateway accepted');}catch(HttpExceptionInterface $e){ck($e->getStatusCode()===403,'one admin anonymous denied');}
