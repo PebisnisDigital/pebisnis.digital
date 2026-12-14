@@ -36,7 +36,7 @@ final class BotAdmin{
  public function page(Request $r){
   PilotApp::guard();$tab=$r->query('menu','dashboard');
   if(in_array($tab,['materi','pengaturan'],true)&&PilotWeb::isSignedIn($r))return redirect('/superadmin?menu='.$tab);
-  abort_unless(is_string($tab)&&in_array($tab,['dashboard','member','transaksi','harga','rekening','qris','branding','bot','cs'],true),404);
+  abort_unless(is_string($tab)&&in_array($tab,['dashboard','member','transaksi','harga','rekening','qris','branding','bot','cs','broadcast'],true),404);
   $b=self::principal($r);if(!$b)return view('business.bot-admin-login');
   $original=$b['id']===self::ORIGINAL&&$b['kind']==='ORIGINAL';
   if($original&&$tab==='transaksi')return redirect('/admin/transfer');
@@ -44,8 +44,9 @@ final class BotAdmin{
   $filter=$r->query('filter','all');abort_unless(is_string($filter)&&in_array($filter,['all','active','subscribed','paid'],true),422);
   $live=$original?match($tab){'member'=>self::call(['action'=>'original_members','page'=>max(1,min(1000,(int)$r->query('page',1))),'filter'=>$filter]),'dashboard'=>self::call(['action'=>'admin_snapshot','page'=>0]),default=>[]}:[];
   $historical=$original&&$tab==='dashboard'?self::call(['action'=>'original_sales']):[];
+  $broadcast=$original&&$tab==='broadcast'?self::call(['action'=>'partner_broadcast','change'=>'list','id'=>$b['id']]):[];
   $brand=self::call(['action'=>'business_brand_get','id'=>$b['id']])['brand']??[];
-  return view('business.bot-admin',['business'=>$b,'brand'=>$brand,'tab'=>$tab,'original'=>$original,'live'=>$live,'historical'=>$historical,'filter'=>$filter,'super'=>PilotWeb::isSignedIn($r)]);
+  return view('business.bot-admin',['business'=>$b,'brand'=>$brand,'tab'=>$tab,'original'=>$original,'live'=>$live,'historical'=>$historical,'broadcast'=>$broadcast,'filter'=>$filter,'super'=>PilotWeb::isSignedIn($r)]);
  }
  public function login(Request $r){
   PilotApp::guard();$d=$r->validate(['email'=>'required|email|max:190','password'=>'required|string|max:72']);
@@ -105,6 +106,31 @@ final class BotAdmin{
   if(!is_array($identity)||($identity['is_bot']??false)!==true||!is_string($identity['username']??null)||strtolower($identity['username'])==='pebisnis_digital_bot'||(string)($identity['id']??'')==='9215947496'||!str_starts_with($d['bot_token'],(string)$identity['id'].':'))return redirect('/admin?menu=bot')->with('notice','Token tidak valid atau bot Original dilindungi.');
   $res=self::call(['action'=>'business_bot','id'=>$b['id'],'expected_at'=>$d['expected_at'],'bot_username'=>strtolower($identity['username']),'bot_id'=>(string)$identity['id'],'bot_token_enc'=>Crypt::encryptString(json_encode(['id'=>$b['id'],'token'=>$d['bot_token']],JSON_THROW_ON_ERROR))]);
   return redirect('/admin?menu=bot')->with('notice',($res['ok']??false)?'Identitas bot terverifikasi dan tersimpan. Webhook tidak diubah.':'Bot gagal disimpan. Bot mungkin sudah digunakan atau data berubah.');
+ }
+ public function broadcast(Request $r){
+  $b=self::principal($r);abort_unless($b&&$b['id']===self::ORIGINAL,403);
+  $d=$r->validate(['change'=>'required|in:create,cancel','campaign_id'=>'required|uuid','confirm'=>'accepted']);
+  $p=['action'=>'partner_broadcast','id'=>$b['id'],'change'=>$d['change'],'campaign_id'=>$d['campaign_id']];
+  if($d['change']==='create'){
+   $v=$r->validate(['body'=>'required|string|max:4096','media_type'=>'required|in:TEXT,PHOTO,VIDEO','media_url'=>'nullable|url:https|max:1000','expected'=>'required|integer|min:1|max:1000']);
+   if($v['media_type']!=='TEXT')abort_unless(!empty($v['media_url'])&&mb_strlen($v['body'])<=1024,422,'Media memerlukan URL HTTPS dan caption maksimal 1024 karakter.');
+   $p+=['body'=>$v['body'],'media_type'=>$v['media_type'],'media_url'=>$v['media_type']==='TEXT'?null:$v['media_url'],'expected'=>(int)$v['expected']];
+  }
+  $res=self::call($p);return redirect('/admin?menu=broadcast')->with('notice',($res['ok']??false)?($d['change']==='create'?'Broadcast masuk antrean. Pantau status pengiriman.':'Antrean yang belum terkirim dibatalkan.'):'Permintaan ditolak. Periksa jumlah penerima, status dan format media; jangan kirim ulang tanpa memeriksa riwayat.');
+ }
+ public function qrisCheck(Request $r){
+  $b=self::principal($r);abort_unless($b,403);
+  $d=$r->validate(['transaction_id'=>'required|string|regex:/^[A-Za-z0-9_-]{6,128}$/D','confirm'=>'accepted']);
+  $res=self::call(['action'=>'business_qris_config','id'=>$b['id']]);$enc=$res['encrypted']??null;
+  if(!is_string($enc))return redirect('/admin?menu=qris')->with('notice','Simpan kredensial BuatQRIS terlebih dahulu.');
+  try{
+   $decoded=json_decode(Crypt::decryptString($enc),true,16,JSON_THROW_ON_ERROR);
+   if(($decoded['id']??null)!==$b['id'])throw new \RuntimeException('SCOPE');
+   $c=$decoded['config'];
+   $response=Http::withOptions(['allow_redirects'=>false,'verify'=>true])->asForm()->acceptJson()->connectTimeout(5)->timeout(18)->post('https://api.buatqris.site',['action'=>'api_check_status','account_id'=>$c['qris_account_id'],'secret_token'=>$c['qris_secret'],'transaction_id'=>$d['transaction_id']]);
+   $data=$response->json();$ok=$response->successful()&&($data['success']??false)===true&&($data['data']['transaction_id']??null)===$d['transaction_id'];
+  }catch(\Throwable){$ok=false;}
+  return redirect('/admin?menu=qris')->with('notice',$ok?'Pemeriksaan status transaksi berhasil. Ini hanya pemeriksaan koneksi baca; QRIS tetap belum diaktifkan.':'Pemeriksaan BuatQRIS gagal. Periksa kredensial, ID transaksi milik bisnis dan status layanan. Pembayaran tidak diubah.');
  }
  public function settings(Request $r){
   $b=self::principal($r);abort_unless($b,403);

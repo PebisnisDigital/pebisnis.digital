@@ -117,6 +117,13 @@ try{
  $memberFilter=\App\Http\FastWeb::call(['action'=>'original_members','page'=>1,'filter'=>'active']);
  ck(($memberFilter['ok']??false)===true&&$memberFilter['filtered_total']===$memberFilter['subscribers'],'active subscriber filter verified');
  ck(count(array_filter($memberFilter['rows']??[],fn($m)=>$m['subscription']!=='ACTIVE'))===0,'active subscriber rows scoped');
+ $bcReq=req($botOnly);$bcReq->query->set('menu','broadcast');
+ ck(str_contains($botAdmin->page($bcReq)->render(),'Riwayat broadcast'),'Original broadcast page rendered');
+ try{$botAdmin->broadcast(req($otherTenant,'POST',[]));throw new RuntimeException('other tenant broadcast accepted');}catch(HttpExceptionInterface $e){ck($e->getStatusCode()===403,'other tenant denied Original broadcast');}
+ $bcList=\App\Http\FastWeb::call(['action'=>'partner_broadcast','change'=>'list','id'=>\App\Http\BotAdmin::ORIGINAL]);
+ ck(($bcList['ok']??false)===true&&isset($bcList['eligible']),'broadcast audience read-only');
+ try{$botAdmin->qrisCheck(req($anon,'POST',[]));throw new RuntimeException('anonymous qris probe accepted');}catch(HttpExceptionInterface $e){ck($e->getStatusCode()===403,'anonymous qris probe denied');}
+ echo "BP_BROADCAST_PAYMENT_PASS\n";
  echo "BP_MITRA_CS_DASHBOARD_PASS\n";
  $partners=$botAdmin->partners(req($s))->render();
  ck(str_contains($partners,'Mitra Bisnis')&&str_contains($partners,'pebisnis_digital_bot'),'platform registry renders Original');

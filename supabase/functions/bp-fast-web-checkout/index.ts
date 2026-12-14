@@ -164,6 +164,23 @@ Deno.serve(async req=>{
    const {data,error}=await db.from("bp_business_registry_v3").update(changes).eq("id",input.id).eq("updated_at",input.expected_at).select("id").maybeSingle();
    return error||!data?json(409,{error:"SETTINGS_CONFLICT"}):json(200,{ok:true});
   }
+  if(input.action==="partner_broadcast"){
+   if(input.id!==ORIGINAL||!["list","create","cancel"].includes(input.change))return json(403,{error:"BOT_DRAFT"});
+   if(input.change!=="list"&&!uuid.test(input.campaign_id??""))return json(422,{error:"CAMPAIGN"});
+   if(input.change==="create"){
+    if(typeof input.body!=="string"||!input.body.trim()||input.body.length>4096||!["TEXT","PHOTO","VIDEO"].includes(input.media_type)||integer(input.expected)===null)return json(422,{error:"INPUT"});
+    if(input.media_type!=="TEXT"){
+     try{const u=new URL(input.media_url);if(u.protocol!=="https:"||u.username||u.password||u.port||u.hash||!u.hostname.includes(".")||/^\d|^\[|(?:^|\.)(?:localhost|local|internal|test|invalid)$/.test(u.hostname)||input.body.length>1024||input.media_url.length>1000)throw Error();}catch{return json(422,{error:"MEDIA_URL"});}
+    }
+   }
+   const {data,error}=await db.rpc("bp_original_broadcast_v3",{p_action:input.change,p_business:ORIGINAL,p_id:input.campaign_id??null,p_body:input.body??null,p_type:input.media_type??null,p_url:input.media_url??null,p_expected:input.expected??null});
+   return error||!data?.ok?json(409,{error:data?.error??"BROADCAST_HOLD"}):json(200,data);
+  }
+  if(input.action==="business_qris_config"){
+   if(!uuid.test(input.id??""))return json(422,{error:"ID"});
+   const {data,error}=await db.from("bp_business_registry_v3").select("qris_enc").eq("id",input.id).eq("admin_enabled",true).maybeSingle();
+   return error||!data?.qris_enc?json(404,{error:"QRIS_NOT_CONFIGURED"}):json(200,{ok:true,encrypted:data.qris_enc});
+  }
   if(input.action==="original_members"){
    const page=integer(input.page??1);
    if(page===null||page<1||page>1000||!["all","active","subscribed","paid"].includes(input.filter))return json(422,{error:"FILTER"});

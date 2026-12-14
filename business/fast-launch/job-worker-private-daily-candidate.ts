@@ -2836,6 +2836,47 @@ async function fastDailyDelete(token:string){
   }catch(e){if(e instanceof TelegramApiError&&[400,403].includes(e.code))await supabase.from("bp_fast_daily_deliveries").update({deletion_state:"HOLD"}).eq("id",row.id).eq("deletion_state","DUE");}
  }
 }
+async function partnerBroadcastTick(controls:EmergencyControls){
+ if(!controls.broadcast_enabled)return;
+ const rows=await supabase.from("bp_partner_broadcast_recipient_v3").select("campaign_id,user_id,workspace_id,chat_id").eq("state","QUEUED").order("updated_at").limit(2);
+ if(rows.error||!rows.data?.length)return;
+ const rt=await getRuntimeConfiguration();
+ if(!rt.bot_token||rt.bot_username?.toLowerCase()!=="pebisnis_digital_bot")return;
+ const me=await telegramCall<{id:number,username:string}>(rt.bot_token,"getMe",{});
+ if(me.username?.toLowerCase()!=="pebisnis_digital_bot"||String(me.id)!=="9215947496")return;
+ for(const row of rows.data){
+  const key={campaign_id:row.campaign_id,user_id:row.user_id,workspace_id:row.workspace_id};
+  const chat=Number(row.chat_id);
+  const c=await supabase.from("bp_partner_broadcast_v3").select("id,body,media_type,media_url,state").eq("id",row.campaign_id).eq("business_id","6dd76a1e-40c2-4f77-918d-3ab30af1d201").maybeSingle();
+  if(c.error||!c.data||c.data.state!=="QUEUED")continue;
+  const reserved=await supabase.from("bp_partner_broadcast_recipient_v3").update({state:"SENDING",updated_at:new Date().toISOString()}).match(key).eq("state","QUEUED").select("user_id").maybeSingle();
+  if(reserved.error||!reserved.data)continue;
+  let state="UNKNOWN",messageId:number|null=null;
+  try{
+   const [pref,member,campaign]=await Promise.all([
+    supabase.from("broadcast_preferences").select("subscribed,opted_out_at,source").eq("user_id",row.user_id).eq("workspace_id",row.workspace_id).maybeSingle(),
+    fastDailyMember(row.workspace_id,row.user_id,chat),
+    supabase.from("bp_partner_broadcast_v3").select("state").eq("id",row.campaign_id).eq("business_id","6dd76a1e-40c2-4f77-918d-3ab30af1d201").maybeSingle()
+   ]);
+   if(pref.error||campaign.error)throw Error("BROADCAST_RECHECK");
+   if(!Number.isSafeInteger(chat)||chat<=0||!member||pref.data?.subscribed!==true||pref.data.opted_out_at||pref.data.source!=="TELEGRAM_COMMAND"||campaign.data?.state!=="QUEUED")state="SKIPPED";
+   else{
+    const button={inline_keyboard:[[{text:"Berhenti info promosi",callback_data:"broadcast:unsubscribe"}]]};
+    let body:Record<string,unknown>={chat_id:chat,reply_markup:button};let method="sendMessage";
+    if(c.data.media_type==="TEXT")body.text=c.data.body;
+    else if(c.data.media_type==="PHOTO"){method="sendPhoto";body.photo=c.data.media_url;body.caption=c.data.body;}
+    else if(c.data.media_type==="VIDEO"){method="sendVideo";body.video=c.data.media_url;body.caption=c.data.body;}
+    else throw Error("BROADCAST_TYPE");
+    const sent=await telegramCall<SentMessage>(rt.bot_token,method,body);
+    if(!Number.isSafeInteger(sent.message_id)||sent.message_id<=0)throw Error("ACK");
+    messageId=sent.message_id;state="SENT";
+   }
+  }catch(e){state=e instanceof TelegramApiError&&!e.outcomeUnknown&&[400,403,429].includes(e.code)?"FAILED":"UNKNOWN";}
+  // No automatic replay of SENDING/UNKNOWN, even if the acknowledgement write fails.
+  const result=await supabase.from("bp_partner_broadcast_recipient_v3").update({state,message_id:messageId,updated_at:new Date().toISOString()}).match(key).eq("state","SENDING");
+  if(result.error)console.warn("BP_PARTNER_BROADCAST_ACK_HOLD");
+ }
+}
 async function fastDailyTick(controls:EmergencyControls){
  const mode=await fastDailyMode();
  // Do not touch legacy scheduler or authorize a second webhook.
@@ -3113,5 +3154,6 @@ Deno.serve(async (request) => {
   await recordRun(workerId, jobs?.length ?? 0, succeeded, failed);
   try { await fastDailyTick(emergencyControls); } catch { console.warn("BP_FAST_DAILY_TICK_HOLD"); }
   try { await fastDailyLegacyInvite(emergencyControls); } catch { console.warn("BP_FAST_LEGACY_INVITE_HOLD"); }
+  try { await partnerBroadcastTick(emergencyControls); } catch { console.warn("BP_PARTNER_BROADCAST_HOLD"); }
   return jsonResponse({ ok: failed === 0, leased: jobs?.length ?? 0, succeeded, failed, deferred }, failed ? 207 : 200);
 });
