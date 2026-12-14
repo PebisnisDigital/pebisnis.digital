@@ -26,6 +26,7 @@ return Application::configure(basePath: dirname(__DIR__))
  ->withMiddleware(static function(Middleware $middleware):void{
   $middleware->trustProxies(at:'*',headers:Request::HEADER_X_FORWARDED_PROTO);
   $middleware->append(\App\Http\SecurityHeaders::class);
+  $middleware->append(\App\Http\SingleAdminEntry::class);
  })
  ->withExceptions(static function($exceptions):void{
   $exceptions->dontFlash(['current_password','password','password_confirmation','token','bot_token','magic_token','setup_token','bank_account','qris_api_key','qris_webhook_secret','invoice_token','nonce','reference','body','media','proof','file','setup_code','bundle']);
