@@ -1,12 +1,12 @@
 <!doctype html>
-<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{ $menus[$tab] }} | PEBISNIS.DIGITAL</title><link rel="stylesheet" href="/admin.css"><link rel="stylesheet" href="/business.css"></head>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{ $menus[$tab] }} | PEBISNIS.DIGITAL</title><link rel="stylesheet" href="/admin.css"><link rel="stylesheet" href="/business.css">@if($tab==='cs')<link rel="stylesheet" href="/cs-clean.css">@endif</head>
 <body class="admin-shell bp-shell"><a class="skip" href="#main">Ke konten</a>
 <aside class="sidebar"><div class="brand">PEBISNIS<span>.DIGITAL</span></div><p class="tag">BUSINESS PLATFORM</p><nav class="menu-nav" aria-label="Admin pusat">
 @foreach(['BISNIS'=>['dashboard','saya','mitra','tambah'],'PRODUK PUSAT'=>['materi','lisensi'],'OPERASIONAL'=>['bot','member','transaksi','statistik','pendapatan','pembayaran','cs'],'MARKETING'=>['kalender','broadcast','followup','riwayat'],'SISTEM'=>['scheduler','monitor','pengaturan']] as $group=>$keys)
 <div class="nav-group"><div class="nav-label">{{ $group }}</div>@foreach($keys as $key)<a href="/admin?menu={{ $key }}" @if($tab===$key) aria-current="page" @endif>{{ $menus[$key] }}</a>@endforeach</div>@endforeach
 </nav><div class="sidebar-footer"><span class="status-pill">DEVELOPMENT · SEND OFF</span></div></aside>
 <main class="workspace" id="main"><header class="topbar"><span class="role">SUPERADMIN</span><div class="account">{{ $email }}<form method="post" action="/logout">@csrf<button class="secondary-button">Keluar</button></form></div></header>
-<section class="heading bp-heading"><h1>{{ $menus[$tab] }}</h1><a class="bp-primary" href="/admin?menu=tambah">+ Tambah Bisnis</a></section>
+<section class="heading bp-heading"><h1>{{ $menus[$tab] }}</h1>@if($tab!=='cs')<a class="bp-primary" href="/admin?menu=tambah">+ Tambah Bisnis</a>@endif</section>
 @if(session('notice'))<p class="notice" role="status">{{ session('notice') }}</p>@endif
 @foreach($errors->all() as $error)<p class="error" role="alert">{{ $error }}</p>@endforeach
 @if($tab==='dashboard')<p><a class="bp-primary" href="/admin/analytics">Dashboard Member, Omzet &amp; Profit</a> · <a class="action-link" href="/admin/pilot">Persiapan Operasional Railway</a></p><div class="metric-grid">@foreach($stats as $label=>$value)<article><p class="tag">{{ $label }}</p><strong>{{ number_format($value,0,',','.') }}</strong></article>@endforeach</div>@endif
