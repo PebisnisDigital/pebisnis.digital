@@ -60,6 +60,36 @@ try{
  try{$fast->create(req($anon,'POST',['test'=>'1']));throw new RuntimeException('anonymous sandbox create accepted');}catch(HttpExceptionInterface $e){ck($e->getStatusCode()===403,'sandbox QRIS admin only');}
  $health=\App\Http\FastWeb::call(['action'=>'health']);
  $code=$health['error']??null;echo 'BP_FAST_WEB_HEALTH '.json_encode(['ok'=>($health['ok']??false)===true,'mode'=>in_array($health['mode']??null,['HOLD','SANDBOX','LIVE'],true)?$health['mode']:null,'code'=>is_string($code)&&preg_match('/^[A-Z0-9_]{1,64}$/D',$code)?$code:null,'provider_verified'=>false,'public_enabled'=>\App\Http\FastWeb::publicEnabled()])."\n";
+ // A single sandbox-only provider probe, explicitly enabled by environment.
+ if(getenv('BP_FAST_WEB_SANDBOX_SMOKE')==='1'&&($health['mode']??null)==='SANDBOX'&&! \App\Http\FastWeb::publicEnabled()){
+  $probeHash=hash('sha256','fast-launch-sandbox-provider-probe-2026-12-14-a');
+  $probeId='7c253139-b594-4933-82f9-11b545ca86d1';
+  $previous=\App\Http\FastWeb::call(['action'=>'lookup','access_hash'=>$probeHash]);
+  $probe=($previous['ok']??false)?$previous:(($previous['error']??'')==='NOT_FOUND'?\App\Http\FastWeb::call(['action'=>'create','id'=>$probeId,'access_hash'=>$probeHash,'mode'=>'SANDBOX']):$previous);
+  $order=$probe['order']??[];
+  $valid=($order['mode']??null)==='SANDBOX'&&($order['amount']??null)===100000&&($order['paid']??null)===false;
+  $qr=false;$qrStatus=0;$qrMime=null;
+  if($valid&&($order['state']??null)==='PENDING'&&is_string($order['qr_url']??null)&&preg_match('~^https://app\.buatqris\.site/[^\s]{1,980}$~D',$order['qr_url'])){
+   try{$img=\Illuminate\Support\Facades\Http::withOptions(['allow_redirects'=>false,'verify'=>true])->connectTimeout(5)->timeout(10)->get($order['qr_url']);$qrStatus=$img->status();$info=@getimagesizefromstring($img->body());$qrMime=$info['mime']??null;$qr=$img->ok()&&strlen($img->body())<2097152&&in_array($qrMime,['image/png','image/jpeg','image/webp'],true);}catch(\Throwable){}
+  }
+  $check=$valid&&($order['state']??null)==='PENDING'?\App\Http\FastWeb::call(['action'=>'check','access_hash'=>$probeHash]):[];
+  $diag=static fn($v)=>is_string($v)&&preg_match('/^[A-Z0-9_]{1,64}$/D',$v)?$v:null;
+  echo 'BP_FAST_QRIS_SANDBOX '.json_encode(['created'=>($probe['ok']??false)===true&&$valid&&in_array($order['state']??null,['PENDING','PAID'],true),'state'=>$diag($order['state']??null),'error'=>$diag($probe['error']??null),'qr_image'=>$qr,'qr_http'=>$qrStatus,'qr_mime'=>$qrMime,'status_check'=>($check['ok']??false)===true,'check_error'=>$diag($check['error']??null),'live_paid'=>false])."\n";
+ }
+ // Synthetic HTTP responses are confined to this test process. No real settlement is performed.
+ $fixture=new Store('fast-web-fixture',new ArraySessionHandler(60));$fixture->start();
+ $fixtureCode=bin2hex(random_bytes(16));$fixture->put('bp_fast_code',$fixtureCode);$fixture->put('bp_fast_test',false);
+ $cacheName=\Illuminate\Support\Facades\Cache::getDefaultDriver();
+ \Illuminate\Support\Facades\Cache::setDefaultDriver('array');
+ try{
+  \Illuminate\Support\Facades\Http::fake(['https://hufndpzanstcsvqdixgp.supabase.co/functions/v1/bp-fast-web-checkout'=>\Illuminate\Support\Facades\Http::response(['ok'=>true,'order'=>['mode'=>'LIVE','state'=>'PAID','paid'=>true]],200)]);
+  $page=$fast->page(req($fixture))->render();ck(str_contains($page,'data-library-mode="web"'),'synthetic paid browser loads stable library');
+  $episodes=$fast->data(req($fixture))->getData(true);ck(count($episodes['episodes'])===365&&$episodes['episodes'][0]['image_url']==='/akses/image/1','synthetic paid browser gets actual 365 catalog rows');
+  ck($fast->image(req($fixture),1)->getStatusCode()===200,'synthetic paid browser gets protected episode image');
+  $fixture->put('bp_fast_test',true);
+  try{$fast->data(req($fixture));throw new RuntimeException('sandbox paid leaked catalog');}catch(HttpExceptionInterface $e){ck($e->getStatusCode()===403,'sandbox session cannot grant paid catalog');}
+  echo "BP_FAST_ACCESS_SYNTHETIC_PASS\n";
+ }finally{\Illuminate\Support\Facades\Cache::forget('bp-fast-paid-'.hash('sha256',$fixtureCode));\Illuminate\Support\Facades\Cache::setDefaultDriver($cacheName);}
  ck([DB::table('bp_member')->count(),DB::table('bp_pilot_delivery')->count()]===$before,'actual pilot tables unchanged');
  echo 'BP_ADMIN_OPS_PASS '.json_encode(['synthetic_members'=>4,'actual_sent'=>0,'actual_payments'=>0,'live_locked'=>true,'checked_at'=>gmdate(DATE_ATOM)])."\n";
 }catch(\Throwable $e){echo 'BP_ADMIN_OPS_FAIL '.get_class($e).' '.($e instanceof \RuntimeException?$e->getMessage():'TEST_ERROR')."\n";exit(1);}finally{if(is_string($key))D::destroy($key);}
