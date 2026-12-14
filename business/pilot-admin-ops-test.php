@@ -1,0 +1,26 @@
+<?php
+declare(strict_types=1);
+require '/var/www/html/vendor/autoload.php';$app=require '/var/www/html/bootstrap/app.php';$app->make(\Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+use App\Support\Business\{PilotAdminDemo as D,PilotApp};use App\Http\PilotAdminOperations as C;use Illuminate\Support\Facades\DB;use Illuminate\Http\Request;use Illuminate\Session\{Store,ArraySessionHandler};use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
+function ck(bool $v,string $s):void{if(!$v)throw new RuntimeException($s);echo "PASS 24B8A5 $s\n";}
+function req(Store $s,string $method='GET',array $data=[]):Request{$r=Request::create('https://pilot.invalid/admin/operasional',$method,$data);$r->setLaravelSession($s);return $r;}
+if(!PilotApp::ready()||getenv('BP_PILOT_SEND_FREE')!=='0')exit(1);
+$before=[DB::table('bp_member')->count(),DB::table('bp_pilot_delivery')->count()];
+$a=DB::table('bp_admin_account')->where('id',1)->first();$s=new Store('ops-test',new ArraySessionHandler(60));$s->start();$app->instance('session.store',$s);$c=new C();$key=null;
+try{
+ try{$c->page(req($s));throw new RuntimeException('anonymous accepted');}catch(HttpExceptionInterface $e){ck($e->getStatusCode()===403,'anonymous admin denied');}
+ $s->put('pilot_admin',hash_hmac('sha256',$a->email,$a->password_hash));$v=$c->page(req($s));$key=$s->get('pilot_ops_key');$html=$v->render();ck(str_contains($html,'Inbox Percakapan Bot')&&str_contains($html,'Emergency Stop')&&str_contains($html,'Transaksi')&&count($v->getData()['s']['members'])===4,'integrated dashboard renders four synthetic members');
+ $do=function(string $action,array $d=[])use($c,$s){$nonce=$s->get('pilot_ops_nonce');$r=$c->action(req($s,'POST',['action'=>$action,'nonce'=>$nonce,'confirm'=>'1']+$d));ck($r->getStatusCode()===302,'action '.$action.' redirects');return $c->page(req($s))->getData();};
+ $v=$do('reply',['slot'=>0,'text'=>'Silakan buka materi berikutnya.']);ck(count($v['s']['inbox'][D::uid(0)]['messages'])===2,'reply stored in inbox');
+ $v=$do('close',['slot'=>0]);ck($v['s']['inbox'][D::uid(0)]['state']==='RESOLVED','resolve conversation');
+ $v=$do('receive',['slot'=>0,'text'=>'Terima kasih.']);ck($v['s']['inbox'][D::uid(0)]['state']==='OPEN','incoming reopens conversation');
+ $v=$do('optin',['slot'=>0]);$v=$do('daily',['slot'=>0]);ck($v['s']['members'][D::uid(0)]['last']===3,'daily resumes episode 3');
+ $v=$do('broadcast',['campaign'=>'1']);$n=count(array_filter($v['s']['events'],fn($e)=>$e['kind']==='BROADCAST'));$v=$do('broadcast',['campaign'=>'1']);ck($n===2&&count(array_filter($v['s']['events'],fn($e)=>$e['kind']==='BROADCAST'))===$n,'broadcast consent and dedup');
+ $id=array_key_first($v['s']['orders']);$v=$do('approve',['slot'=>0,'order'=>$id,'revision'=>1]);ck($v['s']['orders'][$id]['status']==='PENDING_VERIFICATION','foreign order approval denied');
+ $v=$do('reject',['slot'=>1,'order'=>$id,'revision'=>1]);ck($v['s']['orders'][$id]['proof']==='REJECTED','reject proof');$v=$do('proof',['slot'=>1,'order'=>$id]);$v=$do('approve',['slot'=>1,'order'=>$id,'revision'=>2]);ck($v['s']['orders'][$id]['status']==='PAID'&&$v['s']['members'][D::uid(1)]['paid']&&is_string($v['link']),'approve proof and scoped library link');
+ $v=$do('magic',['slot'=>2]);ck(is_string($v['link'])&&str_starts_with($v['link'],'/akses#token='),'legacy paid access link');$v=$do('block',['slot'=>2]);ck($v['s']['members'][D::uid(2)]['paid']&&$v['s']['members'][D::uid(2)]['status']==='BLOCKED'&&!$s->has('pilot_library_demo'),'block preserves entitlement and revokes demo session');
+ $v=$do('unblock',['slot'=>2]);ck($v['s']['members'][D::uid(2)]['status']==='PENDING','unblock requires recheck');$v=$do('advance');ck($v['s']['deliveries'][D::uid(0).':3']['state']==='DELETED','24 hour virtual deletion');
+ $v=$do('stop');$count=count($v['s']['events']);$v=$do('reply',['slot'=>0,'text'=>'Tidak boleh terkirim']);ck($v['s']['stop']&&count($v['s']['events'])===$count,'emergency prevents send');
+ ck([DB::table('bp_member')->count(),DB::table('bp_pilot_delivery')->count()]===$before,'actual pilot tables unchanged');
+ echo 'BP_ADMIN_OPS_PASS '.json_encode(['synthetic_members'=>4,'actual_sent'=>0,'actual_payments'=>0,'live_locked'=>true,'checked_at'=>gmdate(DATE_ATOM)])."\n";
+}finally{if(is_string($key))D::destroy($key);}

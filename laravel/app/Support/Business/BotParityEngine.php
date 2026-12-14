@@ -116,8 +116,27 @@ final class BotParityEngine{
   foreach($s['orders'] as &$o)if(in_array($o['status'],['PENDING_PAYMENT','PENDING_VERIFICATION'],true)&&$o['expires']<=$s['clock']){$o['status']='EXPIRED';$expired++;$this->emit($s,$o['uid'],'ORDER_EXPIRED');}unset($o);
   return ['deleted'=>$deleted,'expired'=>$expired];
  });}
- public function followup(string $id):array{return $this->tx(function(array &$s)use($id){$o=&$s['orders'][$id];if(!isset($o)||$s['stop']||$o['status']!=='PENDING_PAYMENT'||$o['expires']<=$s['clock']||$o['followups']>=3||($o['last_followup']!==null&&$s['clock']-$o['last_followup']<3600)||!$s['members'][$o['uid']]['marketing']||$s['members'][$o['uid']]['paid'])return ['result'=>'FOLLOWUP_HOLD'];$o['followups']++;$o['last_followup']=$s['clock'];return $this->emit($s,$o['uid'],'FOLLOWUP');});}
+ public function followup(string $id):array{return $this->tx(function(array &$s)use($id){$o=&$s['orders'][$id];if(!isset($o)||$s['stop']||$o['status']!=='PENDING_PAYMENT'||$o['expires']<=$s['clock']||$o['followups']>=3||($o['last_followup']!==null&&$s['clock']-$o['last_followup']<3600)||$s['members'][$o['uid']]['status']!=='ACTIVE'||!$s['members'][$o['uid']]['marketing']||$s['members'][$o['uid']]['paid'])return ['result'=>'FOLLOWUP_HOLD'];$o['followups']++;$o['last_followup']=$s['clock'];return $this->emit($s,$o['uid'],'FOLLOWUP');});}
  public function broadcast(string $campaign):int{return $this->tx(function(array &$s)use($campaign){if($s['stop'])return 0;$n=0;foreach($s['members'] as $id=>$m){$key='bc:'.$campaign.':'.$id;if($m['status']!=='ACTIVE'||!$m['marketing']||isset($s['published'][$key]))continue;$s['published'][$key]=true;$this->emit($s,(string)$id,'BROADCAST');$n++;}return $n;});}
  public function publish(int $ep):bool{return $this->tx(function(array &$s)use($ep){if($s['stop']||!isset($this->catalog[$ep])||isset($s['published']['ep:'.$ep]))return false;$s['published']['ep:'.$ep]=true;return true;});}
+ public function operator(string $action,int $uid,string $text='',string $nonce=''):array{
+  $id=self::uid($uid);return $this->tx(function(array &$s)use($action,$id,$text,$nonce){
+   if($s['stop'])return ['result'=>'EMERGENCY_HOLD'];
+   if(!isset($s['members'][$id]))return ['result'=>'UNKNOWN'];
+   if(!preg_match('/^[a-f0-9]{32}$/D',$nonce))return ['result'=>'INVALID_ACTION'];
+   if(isset($s['operator_nonces'][$nonce]))return ['result'=>'DUPLICATE_ACTION'];
+   $s['operator_nonces'][$nonce]=true;
+   $m=&$s['members'][$id];$s['inbox']??=[];$s['inbox'][$id]??=['state'=>'OPEN','messages'=>[]];$in=&$s['inbox'][$id];
+   if($action==='receive'||$action==='reply'){
+    if($m['status']==='BLOCKED'||trim($text)===''||mb_strlen($text)>500||count($in['messages'])>=80)return ['result'=>'MESSAGE_HOLD'];
+    $in['messages'][]=['side'=>$action==='receive'?'MEMBER':'ADMIN','text'=>$text,'at'=>$s['clock']];$in['state']='OPEN';
+    return $action==='reply'?$this->emit($s,$id,'CS_REPLY',['text'=>$text]):['result'=>'INBOX_RECEIVED'];
+   }
+   if($action==='close'){$in['state']='RESOLVED';return ['result'=>'INBOX_RESOLVED'];}
+   if($action==='block'){$m['status']='BLOCKED';$m['daily']=false;$m['marketing']=false;return ['result'=>'MEMBER_BLOCKED'];}
+   if($action==='unblock'){$m['status']='PENDING';$m['membership']=false;return ['result'=>'MEMBER_PENDING_RECHECK'];}
+   return ['result'=>'INVALID_ACTION'];
+  });
+ }
  public function stop():void{$this->tx(function(array &$s){$s['stop']=true;});}
 }

@@ -14,6 +14,8 @@ return Application::configure(basePath: dirname(__DIR__))
     Route::post('/activate',[\App\Http\PilotWeb::class,'activate'])->middleware('throttle:5,1');
     Route::post('/login',[\App\Http\PilotWeb::class,'login'])->middleware('throttle:5,1');
     Route::post('/logout',[\App\Http\PilotWeb::class,'logout']);
+    Route::get('/admin/operasional',[\App\Http\PilotAdminOperations::class,'page'])->middleware('throttle:30,1');
+    Route::post('/pilot/operasional/action',[\App\Http\PilotAdminOperations::class,'action'])->middleware('throttle:20,1');
     Route::get('/admin/demo-member',[\App\Http\PilotMemberLibrary::class,'demo'])->middleware('throttle:30,1')->name('bp.pilot.demo');
     Route::post('/pilot/demo-member/run',[\App\Http\PilotMemberLibrary::class,'run'])->middleware('throttle:6,1')->name('bp.pilot.demo.run');
     Route::get('/akses',[\App\Http\PilotMemberLibrary::class,'page'])->middleware('throttle:30,1')->name('bp.pilot.library');
