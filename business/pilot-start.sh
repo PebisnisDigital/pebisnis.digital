@@ -17,6 +17,8 @@ php /var/www/html/artisan business:pilot-check
 php /opt/pebisnis-business/pilot-csv-selftest.php
 install -d -m 0700 -o www-data -g www-data /pilot-private/legacy-members
 php /opt/pebisnis-business/pilot-legacy-member-selftest.php
+php /opt/pebisnis-business/pilot-migration-control-selftest.php
+su -s /bin/sh www-data -c 'php /opt/pebisnis-business/pilot-migration-control-audit.php'
 # PHP Apache requires prefork; enforce a single MPM before starting the worker.
 a2dismod mpm_event mpm_worker >/dev/null 2>&1 || true
 a2enmod mpm_prefork >/dev/null 2>&1

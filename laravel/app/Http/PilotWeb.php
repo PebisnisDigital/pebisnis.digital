@@ -43,11 +43,11 @@ final class PilotWeb{
  private function migrationGuard(Request $r):void{
   self::guard($r);abort_unless(getenv('BP_PILOT_SEND_FREE')==='0'&&\App\Support\Business\PilotS3Import::status()['state']==='COMPLETE'&&P::inventory()===['episodes'=>365,'source'=>365]&&!P::control()->bot_id&&!P::control()->enabled,409,'Impor materi belum lengkap atau pilot tidak terkunci.');
  }
- public function migration(Request $r){self::guard($r);return view('business.pilot-legacy-members',['status'=>$this->migrationRegistry()->status(),'lookup'=>null,'searched'=>false,'ready'=>getenv('BP_PILOT_SEND_FREE')==='0'&&\App\Support\Business\PilotS3Import::status()['state']==='COMPLETE'&&P::inventory()===['episodes'=>365,'source'=>365]&&!P::control()->bot_id&&!P::control()->enabled]);}
+ public function migration(Request $r){self::guard($r);return view('business.pilot-legacy-members',['status'=>$this->migrationRegistry()->status(),'lookup'=>null,'searched'=>false,'center'=>$this->migrationRegistry()->controlCenter(),'ready'=>getenv('BP_PILOT_SEND_FREE')==='0'&&\App\Support\Business\PilotS3Import::status()['state']==='COMPLETE'&&P::inventory()===['episodes'=>365,'source'=>365]&&!P::control()->bot_id&&!P::control()->enabled]);}
  public function migrationLookup(Request $r){
-  $this->migrationGuard($r);$d=$r->validate(['legacy_uid'=>'required|string|regex:/^[1-9][0-9]{0,15}$/D']);
+  $this->migrationGuard($r);$d=$r->validate(['legacy_uid'=>'required|string|regex:/^[1-9][0-9]{0,15}$/D','simulate_episode'=>'nullable|integer|min:1|max:365']);
   $registry=$this->migrationRegistry();
-  return view('business.pilot-legacy-members',['status'=>$registry->status(),'ready'=>true,'searched'=>true,'lookup'=>$registry->previewMember($d['legacy_uid'])]);
+  return view('business.pilot-legacy-members',['status'=>$registry->status(),'ready'=>true,'searched'=>true,'lookup'=>$registry->previewMember($d['legacy_uid']),'center'=>$registry->controlCenter($d['legacy_uid'],isset($d['simulate_episode'])?(int)$d['simulate_episode']:null)]);
  }
  public function migrationStage(Request $r){
   $this->migrationGuard($r);
