@@ -32,6 +32,7 @@ final class BusinessAdmin{
   return [$email,null];
  }
  private static function authorized(Request $r):bool{
+  if(\App\Support\Business\SuperadminBridge::present($r))return \App\Support\Business\SuperadminBridge::verify($r);
   [$email,$hash]=self::credentials();
   $s=$r->session()->get('bp_admin');
   return is_string($hash)&&is_string($s)&&hash_equals(hash_hmac('sha256',$email,$hash),$s);
