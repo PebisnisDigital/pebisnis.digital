@@ -25,6 +25,7 @@ php /opt/pebisnis-business/pilot-final-readiness-selftest.php
 su -s /bin/sh www-data -c 'php /opt/pebisnis-business/pilot-final-readiness-audit.php'
 php /opt/pebisnis-business/pilot-blocker-selftest.php
 su -s /bin/sh www-data -c 'php /opt/pebisnis-business/pilot-blocker-audit.php'
+su -s /bin/sh www-data -c 'php /opt/pebisnis-business/pilot-bot-parity-test.php'
 # PHP Apache requires prefork; enforce a single MPM before starting the worker.
 a2dismod mpm_event mpm_worker >/dev/null 2>&1 || true
 a2enmod mpm_prefork >/dev/null 2>&1
