@@ -44,7 +44,7 @@ final class SuperadminGateway{
   if(preg_match('~<aside class="sidebar">.*?</aside>~s',$body))$body=preg_replace_callback('~<aside class="sidebar">.*?</aside>~s',static fn()=>$sidebar,$body,1);
   else $body=preg_replace_callback('~(<body[^>]*>)~i',static fn($m)=>$m[1].$sidebar,$body,1);
   $bar='<nav aria-label="Superadmin utama" class="clean-module-back"><a href="/admin">← Dashboard Superadmin</a></nav>';
-  if($menu==='cs')$bar.='<p class="clean-cs-note">Mode uji · Pesan bot Original belum masuk ke inbox ini.</p>';
+  if($menu==='cs')$bar.='<p class="clean-cs-note">Mode uji mitra · Pesan bot Original belum masuk ke inbox ini. <a href="/admin/cs">Buka CS Original →</a></p>';
   if(preg_match('~<main\b[^>]*>~i',$body))$body=preg_replace('~(<main\b[^>]*>)~i','$1'.$bar,$body,1);
   return $body;
  }
