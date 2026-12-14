@@ -24,17 +24,28 @@ final class SuperadminGateway{
   }
   return null;
  }
- public static function html(string $body,string $upstreamCsrf,string $pilotCsrf):string{
+ public static function html(string $body,string $upstreamCsrf,string $pilotCsrf,?Request $context=null):string{
   $body=str_replace($upstreamCsrf,$pilotCsrf,$body);
   $body=preg_replace_callback('~\b(href|action|src|formaction)\s*=\s*(["\'])(.*?)\2~is',static function($m){
    $url=html_entity_decode($m[3],ENT_QUOTES|ENT_HTML5,'UTF-8');$mapped=self::link($url);
    return $mapped===null?$m[0]:$m[1].'='.$m[2].htmlspecialchars($mapped,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8').$m[2];
   },$body);
-  // Reuse the main sidebar on the existing business dashboard, after upstream URL rewriting.
-  if(preg_match('~<aside class="sidebar">.*?</aside>~s',$body))$body=preg_replace_callback('~<aside class="sidebar">.*?</aside>~s',static fn()=>view('business.superadmin-sidebar',['tab'=>'module'])->render(),$body,1);
-  $bar='<nav aria-label="Superadmin utama" class="panel"><a class="action-link" href="/admin">← Dashboard Superadmin</a> · <a href="/admin?menu=materi">365 Materi Original</a> · <a href="/admin?menu=member">Registry Original</a> · <a href="/admin?menu=pengaturan">Pengaturan</a> · LIVE OFF</nav>';
+  // Consistent admin chrome; only presentation is changed.
+  $body=str_replace('</head>','<link rel="stylesheet" href="/superadmin-clean.css"></head>',$body);
+  $body=preg_replace_callback('~<body([^>]*)>~i',static function($m){
+   $attrs=$m[1];
+   if(preg_match('~class="([^"]*)"~',$attrs))$attrs=preg_replace('~class="([^"]*)"~','class="$1 clean-admin"',$attrs,1);
+   else $attrs.=' class="admin-shell bp-shell clean-admin"';
+   return '<body'.$attrs.'>';
+  },$body,1);
+  $context??=request();$menu=$context->query('menu','');$menu=is_string($menu)?$menu:'';
+  $tab=match($menu){'mitra','tambah','saya','lisensi'=>'mitra','bot'=>'bot','cs'=>'cs','transaksi','pembayaran'=>'transaksi','broadcast','followup'=>'broadcast','materi','kalender'=>'materi','member'=>'member','statistik','pendapatan'=>'statistik',default=>str_ends_with($context->path(),'/analytics')?'statistik':'module'};
+  $sidebar=view('business.superadmin-sidebar',['tab'=>$tab])->render();
+  if(preg_match('~<aside class="sidebar">.*?</aside>~s',$body))$body=preg_replace_callback('~<aside class="sidebar">.*?</aside>~s',static fn()=>$sidebar,$body,1);
+  else $body=preg_replace_callback('~(<body[^>]*>)~i',static fn($m)=>$m[1].$sidebar,$body,1);
+  $bar='<nav aria-label="Superadmin utama" class="clean-module-back"><a href="/admin">← Dashboard Superadmin</a></nav>';
+  if($menu==='cs')$bar.='<p class="clean-cs-note">Mode uji · Pesan bot Original belum masuk ke inbox ini.</p>';
   if(preg_match('~<main\b[^>]*>~i',$body))$body=preg_replace('~(<main\b[^>]*>)~i','$1'.$bar,$body,1);
-  else $body=preg_replace('~(<body\b[^>]*>)~i','$1'.$bar,$body,1);
   return $body;
  }
  private static function flat(array $data,string $prefix=''):array{
@@ -76,7 +87,7 @@ final class SuperadminGateway{
   abort_if($status>=500,503,'Modul bisnis mengalami gangguan.');
   $type=strtolower(trim(explode(';',(string)$res->header('Content-Type'),2)[0]));
   $body=$res->body();abort_if(strlen($body)>12*1024*1024,502);
-  if($type==='text/html')return response(self::html($body,$remoteCsrf,$r->session()->token()),$status,['Content-Type'=>'text/html; charset=UTF-8']);
+  if($type==='text/html')return response(self::html($body,$remoteCsrf,$r->session()->token(),$r),$status,['Content-Type'=>'text/html; charset=UTF-8']);
   abort_unless(in_array($type,['image/png','image/jpeg','image/webp','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','application/octet-stream','application/json'],true),502);
   $response=response($body,$status,['Content-Type'=>$type]);$disposition=$res->header('Content-Disposition');if(is_string($disposition)&&$disposition!==''&&!preg_match('/[\r\n]/',$disposition))$response->headers->set('Content-Disposition',$disposition);
   return $response;

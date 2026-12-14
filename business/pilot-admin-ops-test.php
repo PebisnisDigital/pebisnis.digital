@@ -11,6 +11,8 @@ try{
  try{$c->page(req($s));throw new RuntimeException('anonymous accepted');}catch(HttpExceptionInterface $e){ck($e->getStatusCode()===403,'anonymous admin denied');}
  $s->put('pilot_admin',hash_hmac('sha256',$a->email,$a->password_hash));$v=$c->page(req($s));$key=$s->get('pilot_ops_key');$html=$v->render();ck(str_contains($html,'Inbox Percakapan Bot')&&str_contains($html,'Emergency Stop')&&str_contains($html,'Transaksi')&&count($v->getData()['s']['members'])===4,'integrated dashboard renders four synthetic members');
  $super=new \App\Http\PilotWeb();$anon=new Store('super-anon',new ArraySessionHandler(60));$anon->start();ck($super->page(req($anon))->name()==='business.pilot-login','superadmin anonymous gets login');
+ \Illuminate\Support\Facades\View::share('errors',new \Illuminate\Support\ViewErrorBag());
+ $clean=$super->page(req($s))->render();ck(str_contains($clean,'superadmin-clean.css')&&str_contains($clean,'clean-welcome')&&str_contains($clean,'Aksi cepat')&&!str_contains($clean,'Migration Control Center'),'clean dashboard renders without technical clutter');
  $data=$super->page(req($s))->getData();ck($data['tab']==='dashboard'&&$data['inventory']['episodes']===365,'superadmin reads actual catalog count');
  $data=$super->page(req($s,'GET',['menu'=>'materi']))->getData();ck($data['episodes']->total()===365&&$data['episodes']->count()===30,'superadmin actual catalog paginated');
  $data=$super->page(req($s,'GET',['menu'=>'member']))->getData();$expected=in_array($data['registryStatus']['state'],['STAGED','CONFIRMED_HOLD'],true)?($data['registryStatus']['counts']['members']??0):0;ck($data['memberPage']['total']===$expected&&count($data['memberPage']['rows'])<=30,'superadmin reads registry without activating members');echo 'BP_SUPERADMIN_ACTUAL_REGISTRY '.json_encode(['members'=>$expected,'state'=>$data['registryStatus']['state']])."\n";
@@ -27,8 +29,9 @@ try{
   ck(\App\Http\SuperadminGateway::link('https://pebisnis-v3-web-staging.up.railway.app/admin?menu=mitra')==='/admin/modul?menu=mitra'&&\App\Http\SuperadminGateway::link('https://other.example/admin')===null,'one admin redirect origin fenced');
   foreach(['dashboard','saya','mitra','tambah','bot','lisensi','member','transaksi','cs','kalender','broadcast','followup','statistik','pembayaran'] as $menu){
    $resp=$gw->page(req($s,'GET',['menu'=>$menu]));$markup=$resp->getContent();
-   ck($resp->getStatusCode()===200&&str_contains($markup,'Dashboard Superadmin')&&!str_contains($markup,'action="https://pebisnis-v3-web-staging.up.railway.app/admin'),'one admin module '.$menu);
+   ck($resp->getStatusCode()===200&&str_contains($markup,'Dashboard Superadmin')&&str_contains($markup,'superadmin-clean.css')&&str_contains($markup,'clean-brand')&&!str_contains($markup,'action="https://pebisnis-v3-web-staging.up.railway.app/admin'),'one admin module '.$menu);
   }
+  ck(str_contains($gw->page(req($s,'GET',['menu'=>'cs']))->getContent(),'Pesan bot Original belum masuk'),'clean CS status remains explicit');
   $resp=$gw->page(req($s),'analytics');ck($resp->getStatusCode()===200,'one admin analytics');
   $resp=$gw->page(req($s),'bank-materi');ck($resp->getStatusCode()===200,'one admin content module');
   $resp=$gw->page(req($s,'POST',['_token'=>$s->token()]),'mitra');ck($resp->getStatusCode()===303,'one admin form validation and redirect');
