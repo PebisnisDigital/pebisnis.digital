@@ -5,7 +5,7 @@ use App\Support\Business\SuperadminBridge;
 use Closure;
 use Illuminate\Http\Request;
 final class SingleAdminEntry{
- public const PRIMARY='https://v3-pilot-preflight-staging.up.railway.app/admin';
+ public const PRIMARY='https://pebisnisdigital.up.railway.app/admin';
  public function handle(Request $r,Closure $next){
   if(getenv('APP_ENV')!=='business-development'||getenv('BP_PILOT_APP')==='1')return $next($r);
   $p=$r->getPathInfo();
