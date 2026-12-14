@@ -80,6 +80,11 @@ Deno.serve(async req=>{
    if(input.action==="public_brand_logo")return v.brand_logo&&v.brand_logo_type?json(200,{ok:true,logo:v.brand_logo,type:v.brand_logo_type}):json(404,{error:"NO_LOGO"});
    return json(200,{ok:true,brand:{name:v.brand_name??v.name,color:v.brand_color,has_logo:!!v.brand_logo_type,bot_username:v.bot_username,number:v.member_number,price:v.price}});
   }
+  if(input.action==="partnership"){
+   if(!["quote","admin_list","configure","create","lookup","approve","cancel","onboard"].includes(input.change)||!input.payload||typeof input.payload!=="object"||Array.isArray(input.payload))return json(422,{error:"INPUT"});
+   const {data,error}=await db.rpc("bp_partnership_v3",{p_action:input.change,p:input.payload});
+   return error||!data?.ok?json(409,{error:data?.error??"PARTNERSHIP_HOLD"}):json(200,data);
+  }
   if(input.action==="public_quote"){
    const {data:b,error}=await db.from("bp_business_registry_v3").select("price,banks,updated_at").eq("id",ORIGINAL).eq("kind","ORIGINAL").single();
    if(error||!b||cfg.mode!=="MANUAL")return json(503,{error:"SALES_HOLD"});

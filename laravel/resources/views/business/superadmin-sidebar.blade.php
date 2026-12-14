@@ -4,6 +4,7 @@
 ['dashboard','Dashboard','/superadmin','M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z'],
 ['materi','Materi','/superadmin?menu=materi','M4 19V5a2 2 0 0 1 2-2h14v18H6a2 2 0 0 1 0-4h14 M8 7h8 M8 11h6'],
 ['mitra','Mitra Bisnis','/superadmin/mitra','M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M17 11a4 4 0 0 0 0-8 M22 21v-2a4 4 0 0 0-4-4'],
+['kemitraan','Penjualan Kemitraan','/superadmin/kemitraan','M3 5h18v14H3z M3 10h18 M7 15h4'],
 ['adminbot','Admin Bot','/admin','M3 5h18v14H3z M3 10h18 M7 15h4'],
 ['pengaturan','Pengaturan','/superadmin?menu=pengaturan','M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8 M10 2h4l1 3 3 1 3-1 2 4-2 2v2l2 2-2 4-3-1-3 1-1 3h-4l-1-3-3-1-3 1-2-4 2-2v-2L1 9l2-4 3 1 3-1z']
 ] as [$key,$label,$url,$d])

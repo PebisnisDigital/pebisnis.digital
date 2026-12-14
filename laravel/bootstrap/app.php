@@ -16,6 +16,11 @@ return Application::configure(basePath: dirname(__DIR__))
     Route::get('/bisnis/{number}/logo',[\App\Http\ReleaseLanding::class,'logo'])->where('number','[0-9]{1,9}')->middleware('throttle:60,1');
     Route::get('/admin/landing/preview',[\App\Http\BotAdmin::class,'landingPreview'])->middleware('throttle:30,1');
     Route::get('/admin/landing/theme.css',[\App\Http\BotAdmin::class,'landingTheme'])->middleware('throttle:60,1');
+    Route::get('/kemitraan',[\App\Http\Partnership::class,'page'])->middleware('throttle:30,1');
+    Route::post('/kemitraan',[\App\Http\Partnership::class,'register'])->middleware('throttle:4,1')->block(30,10);
+    Route::get('/superadmin/kemitraan',[\App\Http\Partnership::class,'admin'])->middleware('throttle:40,1');
+    Route::post('/superadmin/kemitraan/pengaturan',[\App\Http\Partnership::class,'configure'])->middleware('throttle:8,1');
+    Route::post('/superadmin/kemitraan/{id}',[\App\Http\Partnership::class,'review'])->whereUuid('id')->middleware('throttle:10,1')->block(30,10);
     Route::get('/superadmin',[\App\Http\PilotWeb::class,'page']);
     Route::get('/mitra/masuk',[\App\Http\BotAdmin::class,'magicPage'])->name('bp.partner.magic');
     Route::post('/mitra/masuk',[\App\Http\BotAdmin::class,'magicRedeem'])->middleware('throttle:10,1')->block(30,10);
