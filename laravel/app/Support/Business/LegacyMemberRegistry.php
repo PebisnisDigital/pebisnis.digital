@@ -84,5 +84,23 @@ final class LegacyMemberRegistry{
   }
   return ['available'=>true]+FinalCutoverReadiness::build($cutover,$e,$remote);
  });}
+ private function reviewPath(array $s):string{return $this->dir.'/review-'.$s['digest'].'.enc';}
+ private function readReview(array $s):array{$p=$this->reviewPath($s);if(!is_file($p)||is_link($p))return [];return json_decode(Crypt::decryptString(file_get_contents($p)),true,16,JSON_THROW_ON_ERROR);}
+ private function writeReview(array $s,array $r):void{$p=$this->reviewPath($s);$tmp=$p.'.tmp';if(is_link($p)||is_link($tmp))throw new \RuntimeException('Review path refused');$body=Crypt::encryptString(json_encode($r,JSON_THROW_ON_ERROR));if(file_put_contents($tmp,$body,LOCK_EX)!==strlen($body)||!chmod($tmp,0600)||!rename($tmp,$p))throw new \RuntimeException('Review persistence failed');}
+ public function blockerReview(?string $uid=null,?string $command=null):array{return $this->locked(function()use($uid,$command){
+  $s=$this->load();if(!$s||!in_array($s['state'],['STAGED','CONFIRMED_HOLD'],true))return ['available'=>false];$e=CutoverRehearsal::evidence();$r=$this->readReview($s);
+  $result=BlockerReview::report($s['snapshot'],$e,$r);
+  $simulation=null;if($uid!==null&&$command!==null){$n=(int)$uid;$simulation=BlockerReview::consent($s['snapshot'],['message'=>['from'=>['id'=>$n,'is_bot'=>false],'chat'=>['id'=>$n,'type'=>'private'],'text'=>$command]]);}
+  return ['available'=>true,'evidence_digest'=>BlockerReview::evidenceDigest($e),'recovery_receipt'=>$r['recovery_receipt']??null,'consent_simulation'=>$simulation]+$result;
+ });}
+ public function approveReview(string $digest,array $refs,bool $dead,bool $consent):void{$this->locked(function()use($digest,$refs,$dead,$consent){
+  $s=$this->load();$e=CutoverRehearsal::evidence();if(!$s||!in_array($s['state'],['STAGED','CONFIRMED_HOLD'],true)||!hash_equals(BlockerReview::evidenceDigest($e),$digest))throw new \InvalidArgumentException('Bukti sudah berubah.');
+  $r=$this->readReview($s);$report=BlockerReview::report($s['snapshot'],$e,$r);if(!$report['source_match']||!$report['updates_complete'])throw new \InvalidArgumentException('Bukti tidak cocok.');
+  $valid=array_column($report['updates'],'ref');foreach($refs as $h)if(!in_array($h,$valid,true))throw new \InvalidArgumentException('Referensi tidak cocok.');
+  if(($r['evidence_digest']??null)!==$digest)$r=['recovery_receipt'=>$r['recovery_receipt']??null];
+  $r['evidence_digest']=$digest;$r['updates']=array_fill_keys($refs,true);$r['dead_no_replay_approved']=$dead;$r['consent_policy_approved']=$consent;$r['reviewed_at']=gmdate(DATE_ATOM);$r['activation_approved']=false;$this->writeReview($s,$r);
+ });}
+ public function recoveryExport(string $pass):string{return $this->locked(function()use($pass){$s=$this->load();if(!$s||!in_array($s['state'],['STAGED','CONFIRMED_HOLD'],true))throw new \InvalidArgumentException('Registry tidak tersedia.');return RegistryRecoveryPackage::seal(['version'=>1,'digest'=>$s['digest'],'snapshot'=>$s['snapshot']],$pass);});}
+ public function recoveryVerify(string $raw,string $pass):void{$this->locked(function()use($raw,$pass){$s=$this->load();if(!$s||!in_array($s['state'],['STAGED','CONFIRMED_HOLD'],true))throw new \InvalidArgumentException('Registry tidak tersedia.');$x=RegistryRecoveryPackage::open($raw,$pass);if(($x['version']??null)!==1||($x['digest']??null)!==$s['digest']||($x['snapshot']??null)!==$s['snapshot'])throw new \InvalidArgumentException('Paket berbeda dari registry aktif.');$r=$this->readReview($s);$r['recovery_receipt']=['verified'=>true,'operator_attested_external_copy'=>true,'checked_at'=>gmdate(DATE_ATOM),'archive_sha256'=>hash('sha256',$raw),'app_key_exported'=>false];$this->writeReview($s,$r);});}
  public function simulate(array $u):array{return $this->locked(function()use($u){$s=$this->load();if(!$s||$s['state']!=='CONFIRMED_HOLD')return ['result'=>'NOT_CONFIRMED'];return LegacyMemberSnapshot::resolve($s['snapshot'],$u);});}
 }

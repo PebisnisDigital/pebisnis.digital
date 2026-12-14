@@ -17,6 +17,9 @@ return Application::configure(basePath: dirname(__DIR__))
     Route::get('/admin/migrasi-member',[\App\Http\PilotWeb::class,'migration'])->middleware('throttle:30,1');
     Route::post('/pilot/migration/lookup',[\App\Http\PilotWeb::class,'migrationLookup'])->middleware('throttle:20,1');
     Route::post('/pilot/migration/stage',[\App\Http\PilotWeb::class,'migrationStage'])->middleware('throttle:4,1');
+    Route::post('/pilot/migration/review',[\App\Http\PilotWeb::class,'blockerApprove'])->middleware('throttle:4,1');
+    Route::post('/pilot/migration/recovery/export',[\App\Http\PilotWeb::class,'recoveryExport'])->middleware('throttle:3,1');
+    Route::post('/pilot/migration/recovery/verify',[\App\Http\PilotWeb::class,'recoveryVerify'])->middleware('throttle:3,1');
     Route::post('/pilot/migration/decision',[\App\Http\PilotWeb::class,'migrationDecision'])->middleware('throttle:4,1');
     Route::post('/pilot/source-import',[\App\Http\PilotWeb::class,'sourceImport'])->middleware('throttle:4,1');
     foreach(['import','bot','invite','schedule'] as $name)Route::post('/pilot/'.$name,[\App\Http\PilotWeb::class,$name==='bot'?'connect':$name])->middleware('throttle:4,1');
@@ -32,7 +35,7 @@ return Application::configure(basePath: dirname(__DIR__))
   $middleware->append(\App\Http\SecurityHeaders::class);
  })
  ->withExceptions(static function($exceptions):void{
-  $exceptions->dontFlash(['current_password','password','password_confirmation','token','bot_token','magic_token','setup_token','bank_account','qris_api_key','qris_webhook_secret','invoice_token','nonce','reference','body','media','proof','file','setup_code','bundle','members_csv','legacy_uid']);
+  $exceptions->dontFlash(['current_password','password','password_confirmation','token','bot_token','magic_token','setup_token','bank_account','qris_api_key','qris_webhook_secret','invoice_token','nonce','reference','body','media','proof','file','setup_code','bundle','members_csv','legacy_uid','recovery_passphrase','recovery_passphrase_confirmation','recovery_file']);
   // Query exceptions can include bindings (member data and credentials); log only type.
   $exceptions->report(static function(\Illuminate\Database\QueryException $e){\Illuminate\Support\Facades\Log::warning('V3 database operation failed',['type'=>get_class($e)]);return false;});
   $exceptions->respond(static function($response){return \App\Http\SecurityHeaders::apply(request(),$response);});
