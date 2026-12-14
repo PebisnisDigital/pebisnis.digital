@@ -26,6 +26,7 @@ try{
  ck(!str_contains(file_get_contents($dir.'/registry.enc'),'100006'),'private encrypted registry');
  deny(fn()=> $reg->confirm(str_repeat('0',64)),'stale preview rejected');
  $u=['message'=>['from'=>['id'=>100006,'is_bot'=>false],'chat'=>['id'=>100006,'type'=>'private'],'text'=>'Halo']];
+ ck($reg->previewMember('100006')['claimed_episodes']===[1,3]&&$reg->previewMember('999999')===null,'private member history lookup');
  ck($reg->simulate($u)['result']==='NOT_CONFIRMED','unconfirmed registry cannot resolve');
  ck($reg->confirm($p['digest'])['state']==='CONFIRMED_HOLD','confirm HOLD only');
  $a=$reg->simulate($u);ck($a['result']==='KNOWN_HOLD'&&!$a['start_required_for_identity']&&!$a['send_eligible']&&!$a['access_granted'],'existing ordinary private chat recognized without START, no send');

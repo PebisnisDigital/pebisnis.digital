@@ -38,5 +38,10 @@ final class LegacyMemberRegistry{
   // Replace encrypted registry with a tombstone; no production member or entitlement ever written.
   unset($s['snapshot']);$s['state']='ROLLED_BACK';$this->save($s);return $this->info($s);
  });}
+ public function previewMember(string $uid):?array{return $this->locked(function()use($uid){
+  $s=$this->load();if(!$s||!in_array($s['state'],['STAGED','CONFIRMED_HOLD'],true))return null;
+  $r=$s['snapshot']['members'][$uid]??null;if(!$r)return null;
+  return array_intersect_key($r,array_flip(['telegram_user_id','source_status','contact_status','onboarding_status','status','payment','marketing_evidence','daily_consent','claimed_episodes','last_contiguous_claim','unmapped_claims']))+['orders'=>count($r['orders']),'claims'=>count($r['claims'])];
+ });}
  public function simulate(array $u):array{return $this->locked(function()use($u){$s=$this->load();if(!$s||$s['state']!=='CONFIRMED_HOLD')return ['result'=>'NOT_CONFIRMED'];return LegacyMemberSnapshot::resolve($s['snapshot'],$u);});}
 }

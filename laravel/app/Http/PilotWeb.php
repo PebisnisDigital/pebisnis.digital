@@ -43,7 +43,12 @@ final class PilotWeb{
  private function migrationGuard(Request $r):void{
   self::guard($r);abort_unless(getenv('BP_PILOT_SEND_FREE')==='0'&&\App\Support\Business\PilotS3Import::status()['state']==='COMPLETE'&&P::inventory()===['episodes'=>365,'source'=>365]&&!P::control()->bot_id&&!P::control()->enabled,409,'Impor materi belum lengkap atau pilot tidak terkunci.');
  }
- public function migration(Request $r){self::guard($r);return view('business.pilot-legacy-members',['status'=>$this->migrationRegistry()->status(),'ready'=>getenv('BP_PILOT_SEND_FREE')==='0'&&\App\Support\Business\PilotS3Import::status()['state']==='COMPLETE'&&P::inventory()===['episodes'=>365,'source'=>365]&&!P::control()->bot_id&&!P::control()->enabled]);}
+ public function migration(Request $r){self::guard($r);return view('business.pilot-legacy-members',['status'=>$this->migrationRegistry()->status(),'lookup'=>null,'searched'=>false,'ready'=>getenv('BP_PILOT_SEND_FREE')==='0'&&\App\Support\Business\PilotS3Import::status()['state']==='COMPLETE'&&P::inventory()===['episodes'=>365,'source'=>365]&&!P::control()->bot_id&&!P::control()->enabled]);}
+ public function migrationLookup(Request $r){
+  $this->migrationGuard($r);$d=$r->validate(['legacy_uid'=>'required|string|regex:/^[1-9][0-9]{0,15}$/D']);
+  $registry=$this->migrationRegistry();
+  return view('business.pilot-legacy-members',['status'=>$registry->status(),'ready'=>true,'searched'=>true,'lookup'=>$registry->previewMember($d['legacy_uid'])]);
+ }
  public function migrationStage(Request $r){
   $this->migrationGuard($r);$d=$r->validate(['members_csv'=>'required|file|max:11719','expected'=>'required|integer|min:1|max:10000','confirm'=>'accepted']);
   try{$snapshot=\App\Support\Business\LegacyMemberSnapshot::parse($r->file('members_csv')->getRealPath(),(int)$d['expected']);$s=$this->migrationRegistry()->stage($snapshot);P::audit('LEGACY_MEMBER_STAGED',['digest'=>$s['digest'],'counts'=>$s['counts']]);}
