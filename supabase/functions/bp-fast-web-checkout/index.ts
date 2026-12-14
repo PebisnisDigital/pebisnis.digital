@@ -69,23 +69,23 @@ Deno.serve(async req=>{
    }catch(e){return json(503,{error:providerCode(e),read_only:true});}
   }
   if(input.action==="manual_list"){
-   const {data,error}=await db.from("bp_fast_web_orders").select("id,buyer_name,transfer_bank,amount,state,mode,created_at,proof_received_at,reviewed_at,bank_verified_reference").eq("payment_method","TRANSFER").order("created_at",{ascending:false}).limit(100);
+   const {data,error}=await db.from("bp_fast_web_orders").select("id,buyer_name,transfer_bank,amount,state,mode,created_at,proof_received_at,reviewed_at,bank_verified_reference,reporting_class").eq("payment_method","TRANSFER").order("created_at",{ascending:false}).limit(100);
    return error?json(503,{error:"ORDER_READ"}):json(200,{ok:true,orders:data??[]});
   }
   if(input.action==="manual_proof"||input.action==="manual_approve"){
    if(!uuid.test(input.id??""))return json(422,{error:"ORDER"});
-   const {data:o,error}=await db.from("bp_fast_web_orders").select("id,mode,state,payment_method,transfer_bank,amount,proof_path,proof_received_at").eq("id",input.id).eq("payment_method","TRANSFER").maybeSingle();
+   const {data:o,error}=await db.from("bp_fast_web_orders").select("id,mode,state,payment_method,transfer_bank,amount,proof_path,proof_received_at,reporting_class").eq("id",input.id).eq("payment_method","TRANSFER").maybeSingle();
    if(error||!o)return json(404,{error:"ORDER_NOT_FOUND"});
    if(!o.proof_path||!o.proof_received_at||!o.proof_path.startsWith("fast-web/"+o.id+"/"))return json(409,{error:"PROOF_REQUIRED"});
    if(input.action==="manual_proof"){
     const signed=await db.storage.from("payment-proofs").createSignedUrl(o.proof_path,60);
     return signed.error||!signed.data?.signedUrl?json(503,{error:"PROOF_READ"}):json(200,{ok:true,url:signed.data.signedUrl});
    }
-   if(cfg.mode!=="MANUAL"||o.state!=="PENDING"||o.mode!=="LIVE"||input.confirm!==true||integer(input.amount)!==o.amount||input.bank!==o.transfer_bank)return json(409,{error:"VERIFY_REQUIRED"});
+   if(cfg.mode!=="MANUAL"||o.reporting_class!=="SALE"||o.state!=="PENDING"||o.mode!=="LIVE"||input.confirm!==true||integer(input.amount)!==o.amount||input.bank!==o.transfer_bank)return json(409,{error:"VERIFY_REQUIRED"});
    const ref=typeof input.reference==="string"?input.reference.toUpperCase().replace(/[^A-Z0-9]/g,""):"";
    if(ref.length<6||ref.length>120)return json(422,{error:"BANK_REFERENCE"});
    const now=new Date().toISOString();
-   const {data:approved,error:saveError}=await db.from("bp_fast_web_orders").update({state:"PAID",paid_at:now,reviewed_at:now,bank_verified_reference:ref,updated_at:now}).eq("id",o.id).eq("state","PENDING").eq("mode","LIVE").eq("payment_method","TRANSFER").eq("proof_path",o.proof_path).select("id").maybeSingle();
+   const {data:approved,error:saveError}=await db.from("bp_fast_web_orders").update({state:"PAID",paid_at:now,reviewed_at:now,bank_verified_reference:ref,updated_at:now}).eq("id",o.id).eq("state","PENDING").eq("mode","LIVE").eq("payment_method","TRANSFER").eq("reporting_class","SALE").eq("proof_path",o.proof_path).select("id").maybeSingle();
    return saveError||!approved?json(409,{error:"REVIEW_CONFLICT"}):json(200,{ok:true});
   }
   if(input.action==="manual_create"){
