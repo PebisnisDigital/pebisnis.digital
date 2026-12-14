@@ -2712,6 +2712,8 @@ async function fastDailyCommand(action:DailyAction,workspaceId:string,userId:str
  if(action==="stop"){
   const x=await supabase.from("bp_fast_daily_subscriptions").update({state:"PAUSED",updated_at:new Date().toISOString()}).eq("workspace_id",workspaceId).eq("user_id",userId).eq("chat_id",chatId).eq("state","ACTIVE");
   if(x.error)throw Error("DAILY_STOP_FAILED");
+  const invite=await supabase.from("bp_fast_daily_legacy").update({invite_state:"SKIP",updated_at:new Date().toISOString()}).eq("workspace_id",workspaceId).eq("user_id",userId).in("invite_state",["READY","NONE"]);
+  if(invite.error)throw Error("DAILY_LEGACY_STOP");
   body="Langganan materi harian dihentikan. Ketik /materi jika ingin melanjutkan.";
  }else if(mode==="HOLD"){
   body="Materi privat sedang disiapkan. Belum ada pengiriman otomatis.";
@@ -2737,8 +2739,19 @@ async function fastDailyCommand(action:DailyAction,workspaceId:string,userId:str
   const old=await supabase.from("bp_fast_daily_subscriptions").select("state,next_episode").eq("workspace_id",workspaceId).eq("user_id",userId).eq("chat_id",chatId).maybeSingle();
   if(old.error)throw Error("DAILY_SUBSCRIPTION_READ");
   if(!old.data){
-   const added=await supabase.from("bp_fast_daily_subscriptions").insert({workspace_id:workspaceId,user_id:userId,chat_id:chatId,state:"ACTIVE",next_episode:1,next_at:new Date().toISOString(),consented_at:new Date().toISOString()});
+   const history=await supabase.from("bp_fast_daily_legacy").select("next_episode,mapped_progress").eq("workspace_id",workspaceId).eq("user_id",userId).eq("chat_id",chatId).maybeSingle();
+   if(history.error)throw Error("DAILY_LEGACY_HISTORY_READ");
+   const next=Number(history.data?.next_episode??1);
+   if(!Number.isInteger(next)||next<1||next>366)throw Error("DAILY_LEGACY_HISTORY_INVALID");
+   const added=await supabase.from("bp_fast_daily_subscriptions").insert({workspace_id:workspaceId,user_id:userId,chat_id:chatId,state:next===366?"COMPLETE":"ACTIVE",next_episode:next,next_at:history.data?fastDailyTomorrow():new Date().toISOString(),consented_at:new Date().toISOString()});
    if(added.error&&added.error.code!=="23505")throw Error("DAILY_SUBSCRIPTION_INSERT");
+   const invite=await supabase.from("bp_fast_daily_legacy").update({invite_state:"SKIP",updated_at:new Date().toISOString()}).eq("user_id",userId).eq("workspace_id",workspaceId).in("invite_state",["READY","NONE"]);
+   if(invite.error)throw Error("DAILY_LEGACY_INVITE_CANCEL");
+   if(history.data&&next<=365){
+    await sendReservedText(token,chatId,deliveryId,"Langganan aktif. Materi EPS "+String(next).padStart(3,"0")+" dijadwalkan besok mulai pukul 06.00 WIB. Ketik /stopmateri untuk berhenti.");
+    return;
+   }
+   if(next===366){await sendReservedText(token,chatId,deliveryId,"Kamu sudah menyelesaikan 365 episode.");return;}
   }else if(old.data.state==="PAUSED"){
    const resume=await supabase.from("bp_fast_daily_subscriptions").update({state:"ACTIVE",consented_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("workspace_id",workspaceId).eq("user_id",userId).eq("chat_id",chatId).eq("state","PAUSED");
    if(resume.error)throw Error("DAILY_RESUME_FAILED");
@@ -2784,9 +2797,11 @@ async function fastDailyTick(controls:EmergencyControls){
  if(mode!=="LIVE"&&!canary)return;
  let query=supabase.from("bp_fast_daily_subscriptions").select("user_id,workspace_id,chat_id,next_episode").eq("state","ACTIVE").lte("next_at",new Date().toISOString()).lt("next_episode",366);
  if(canary)query=query.eq("user_id",canary).eq("next_episode",1);
- const due=await query.order("next_at").limit(1);
+ const due=await query.order("next_at").limit(canary?1:4);
+ const batchStarted=Date.now();
  if(due.error)throw Error("DAILY_DUE_READ");
  for(const sub of due.data??[]){
+  if(Date.now()-batchStarted>35000)break;
   const uid=sub.user_id,wid=sub.workspace_id,chat=Number(sub.chat_id),episode=Number(sub.next_episode);
   if(!Number.isSafeInteger(chat)||chat<=0||!Number.isInteger(episode)||episode<1||episode>365)return;
   const valid=await fastDailyMember(wid,uid,chat);
@@ -2842,6 +2857,36 @@ async function fastDailyTick(controls:EmergencyControls){
  }
 }
 
+// A one-time service update to previous material recipients only. No inferred daily consent.
+async function fastDailyLegacyInvite(controls:EmergencyControls){
+ if(!controls.free_claim_enabled||!controls.broadcast_enabled||await fastDailyMode()!=="LIVE")return;
+ const rt=await getRuntimeConfiguration();
+ if(!rt.bot_token||rt.bot_username?.toLowerCase()!=="pebisnis_digital_bot")return;
+ const {data,error}=await supabase.from("bp_fast_daily_legacy").select("user_id,workspace_id,chat_id,next_episode,mapped_progress").eq("invite_state","READY").eq("prior_material",true).order("created_at").order("user_id").limit(4);
+ if(error)throw Error("LEGACY_INVITE_READ");
+ for(const row of data??[]){
+  const uid=row.user_id,wid=row.workspace_id,chat=Number(row.chat_id);
+  if(!Number.isSafeInteger(chat)||chat<=0)continue;
+  const existing=await supabase.from("bp_fast_daily_subscriptions").select("user_id").eq("user_id",uid).maybeSingle();
+  const pref=await supabase.from("broadcast_preferences").select("subscribed,opted_out_at").eq("user_id",uid).maybeSingle();
+  if(existing.error||pref.error)continue;
+  const skip=!!existing.data||pref.data?.subscribed===false||!!pref.data?.opted_out_at||!await fastDailyMember(wid,uid,chat)||await fastDailyPaid(wid,uid);
+  if(skip){
+   await supabase.from("bp_fast_daily_legacy").update({invite_state:"SKIP",updated_at:new Date().toISOString()}).eq("user_id",uid).eq("invite_state","READY");
+   continue;
+  }
+  const reserve=await supabase.from("bp_fast_daily_legacy").update({invite_state:"SENDING",updated_at:new Date().toISOString()}).eq("user_id",uid).eq("invite_state","READY").select("user_id").maybeSingle();
+  if(reserve.error||!reserve.data)continue;
+  try{
+   if(await fastDailyMode()!=="LIVE")throw Error("INVITE_HOLD");
+   const progress=row.mapped_progress?"Riwayat materi yang tercatat akan dilanjutkan dari EPS "+String(row.next_episode).padStart(3,"0")+".":"Riwayat nomor episode belum lengkap. Jika memilih aktifkan, materi dimulai dari EPS 001.";
+   const msg=await telegramCall<SentMessage>(rt.bot_token,"sendMessage",{chat_id:chat,text:"Pembaruan Pebisnis Digital\n\nSekarang materi gratis bisa diterima langsung di chat ini, satu episode setiap pagi mulai pukul 06.00 WIB. "+progress+"\n\nJika ingin menerima materi harian, tekan tombol di bawah. Jika tidak, abaikan pesan ini. Berhenti kapan saja dengan /stopmateri.",reply_markup:{inline_keyboard:[[{text:"Aktifkan Materi Harian",callback_data:"daily:subscribe"}]]}});
+   await supabase.from("bp_fast_daily_legacy").update({invite_state:"SENT",invite_message_id:msg.message_id,updated_at:new Date().toISOString()}).eq("user_id",uid).eq("invite_state","SENDING");
+  }catch(e){
+   await supabase.from("bp_fast_daily_legacy").update({invite_state:"HOLD",updated_at:new Date().toISOString()}).eq("user_id",uid).eq("invite_state","SENDING");
+  }
+ }
+}
 Deno.serve(async (request) => {
   if (request.method !== "POST") return jsonResponse({ error: "METHOD_NOT_ALLOWED" }, 405, { allow: "POST" });
   const supplied = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
@@ -3017,5 +3062,6 @@ Deno.serve(async (request) => {
 
   await recordRun(workerId, jobs?.length ?? 0, succeeded, failed);
   try { await fastDailyTick(emergencyControls); } catch { console.warn("BP_FAST_DAILY_TICK_HOLD"); }
+  try { await fastDailyLegacyInvite(emergencyControls); } catch { console.warn("BP_FAST_LEGACY_INVITE_HOLD"); }
   return jsonResponse({ ok: failed === 0, leased: jobs?.length ?? 0, succeeded, failed, deferred }, failed ? 207 : 200);
 });
