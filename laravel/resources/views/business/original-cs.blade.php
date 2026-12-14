@@ -14,7 +14,7 @@ $shown=$all->filter(fn($t)=>$filter==='all'||($filter==='unread'&&(int)($t['unre
 $active=$selected?$all->firstWhere('id',$selected['id']):null;
 $link=fn($thread=null)=>'/admin/cs?'.http_build_query(array_filter(['filter'=>$filter,'thread'=>$thread]));
 @endphp
-<div class="tg-cs"><div class="tg-chat-window {{ $selected?'tg-has-thread':'tg-no-thread' }}">
+<div class="tg-cs" data-cs-workspace data-current-thread="{{ $selected['id']??'' }}"><div class="tg-chat-window {{ $selected?'tg-has-thread':'tg-no-thread' }}">
 <aside class="tg-inbox" aria-label="Daftar percakapan"><header class="tg-inbox-head"><div><h2>Pesan</h2><small>{{ count($inbox['threads']??[]) }} percakapan · @pebisnis_digital_bot</small></div><a class="tg-icon-button" href="{{ $link($selected['id']??null) }}" title="Muat ulang" aria-label="Muat ulang">↻</a></header>
 <nav class="tg-inbox-tabs" aria-label="Filter percakapan">@foreach($filters as $key=>$label)<a href="/admin/cs?filter={{ $key }}" @if($filter===$key) aria-current="page" @endif>{{ $label }} <span data-count="{{ $key }}">{{ $counts[$key] }}</span></a>@endforeach</nav>
 <div class="tg-thread-list">@forelse($shown as $t)<a class="tg-thread {{ ($selected['id']??'')===$t['id']?'tg-active':'' }} {{ ($t['unread']??0)>0?'tg-is-unread':'' }}" data-thread="{{ $t['id'] }}" href="{{ $link($t['id']) }}" @if(($selected['id']??'')===$t['id']) aria-current="page" @endif>
@@ -31,5 +31,5 @@ $link=fn($thread=null)=>'/admin/cs?'.http_build_query(array_filter(['filter'=>$f
 @empty<div class="tg-empty-chat">Belum ada pesan.</div>@endforelse</div>
 <div class="tg-composer">@if($selected['can_reply']&&($inbox['reply_ready']??false))<form method="post" action="/admin/cs/reply">@csrf<input type="hidden" name="thread" value="{{ $selected['id'] }}"><input type="hidden" name="request_id" value="{{ $requestId }}"><input type="hidden" name="filter" value="{{ $filter }}"><div class="tg-reply-target">Ke <strong>{{ $selected['name'] }}</strong> via <strong>@pebisnis_digital_bot</strong></div><div class="tg-write-row"><textarea name="body" rows="2" maxlength="4096" required aria-label="Tulis pesan" placeholder="Tulis pesan…"></textarea><button type="submit" class="tg-send" aria-label="Kirim ke pelanggan" title="Kirim ke pelanggan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2 7 17 M22 2 15 22 7 17 2 9z"/></svg></button></div><small class="tg-mode">Balasan manual nyata · hanya pelanggan ini.</small></form>@else<p>{{ !$selected['can_reply']?'Balasan tidak diizinkan untuk pelanggan ini.':'Balasan sementara terkunci: verifikasi Telegram belum lulus.' }}</p>@endif</div>
 @else<div class="tg-empty-conversation"><h2>Pilih percakapan</h2><p>Pesan dan balasan tampil di sini.</p></div>@endif
-</section></div></div><p class="tg-mode">Pesan teks privat dan balasan admin. Tekan muat ulang untuk pesan terbaru. Bukti transfer foto tersedia di menu Transaksi.</p>
-@endif</main><script src="/cs-read-status.js?v=2" defer></script></body></html>
+</section></div></div><p class="tg-mode" data-cs-notice role="status">Pesan teks privat dan balasan admin. Bukti transfer foto tersedia di menu Transaksi.</p>
+@endif</main><script src="/cs-read-status.js?v=3" defer></script></body></html>

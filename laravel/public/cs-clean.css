@@ -59,3 +59,6 @@
 .tg-read-form{display:flex;align-items:center;gap:8px;padding:6px 12px;background:#f8fbff;border-bottom:1px solid var(--tg-line);margin:0}
 .clean-admin .tg-read-form button{padding:5px 9px;font-size:11px;min-height:26px;background:#e3effa;color:#285d85;border:0;border-radius:6px}
 .tg-read-form small{font-size:11px;color:#53697b}
+
+/* Preserve layout during fast CS navigation. */
+.tg-thread[hidden]{display:none!important}.tg-chat-window .tg-conversation{min-width:0}.tg-conversation .tg-empty-conversation{min-height:160px}

@@ -22,7 +22,7 @@ try{
  $otherReq=req($s);$otherReq->setRouteResolver(fn()=>$otherRoute);
  $otherCsp=\App\Http\SecurityHeaders::apply($otherReq,response('ok'))->headers->get('Content-Security-Policy');
  ck(!str_contains($otherCsp,'script-src')&&!str_contains($otherCsp,'connect-src'),'unrelated admin CSP unchanged');
- ck(is_file(public_path('cs-read-status.js'))&&str_contains(file_get_contents(public_path('cs-read-status.js')),'new FormData(form)'),'CS auto-read script present');
+ ck(is_file(public_path('cs-read-status.js'))&&str_contains(file_get_contents(public_path('cs-read-status.js')),'new FormData(form)')&&str_contains(file_get_contents(public_path('cs-read-status.js')),'history.pushState')&&str_contains(file_get_contents(public_path('cs-read-status.js')),'cache=new Map()'),'CS auto-read script present');
  echo "BP_CS_READ_CSP_PASS\n";
  // Live CS diagnostics: no actual send, provider status and unknown recipient only.
  $realCs=new \App\Http\OriginalCs();$anonCs=$realCs->page(req($anon));

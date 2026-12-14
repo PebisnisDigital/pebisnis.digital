@@ -3,6 +3,7 @@ declare(strict_types=1);
 namespace App\Http;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 final class OriginalCs{
  private const ENDPOINT='https://hufndpzanstcsvqdixgp.supabase.co/functions/v1/bp-v3-original-cs';
@@ -19,7 +20,13 @@ final class OriginalCs{
   PilotWeb::bridgePrincipal($r);
   $data=$r->validate(['thread'=>'nullable|uuid','filter'=>'nullable|in:all,unread,read,pending,replied']);$thread=$data['thread']??null;$filter=$data['filter']??'all';
   $inbox=self::call(['action'=>'inbox','thread'=>$thread]);
-  $health=self::call(['action'=>'health']);
+  // Telegram identity is verified again by the backend for every actual send.
+  // Avoid a provider getMe request for each inbox navigation.
+  $health=Cache::get('bp-cs-health-v2');
+  if(!is_array($health)){
+   $health=self::call(['action'=>'health']);
+   if(($health['telegram_identity_verified']??false)===true)Cache::put('bp-cs-health-v2',$health,90);
+  }
   $inbox['reply_ready']=($health['ok']??false)&&($health['telegram_identity_verified']??false);
   return view('business.original-cs',['inbox'=>$inbox,'requestId'=>(string)Str::uuid(),'filter'=>$filter]);
  }
@@ -41,6 +48,7 @@ final class OriginalCs{
     'UNKNOWN','PENDING'=>'Status pengiriman belum pasti. Jangan kirim ulang sebelum memeriksa Telegram.',
     default=>'Balasan belum terkonfirmasi. Periksa riwayat dan Telegram sebelum mencoba lagi.'
   };
+  if($r->expectsJson())return response()->json(['ok'=>($result['state']??'')==='SENT','state'=>$result['state']??'UNKNOWN','notice'=>$msg])->header('Cache-Control','no-store');
   return redirect('/admin/cs?'.http_build_query(['thread'=>$d['thread'],'filter'=>$d['filter']??'all']))->with('notice',$msg);
  }
 }
