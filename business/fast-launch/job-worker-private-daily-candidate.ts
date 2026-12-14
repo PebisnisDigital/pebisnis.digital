@@ -1742,7 +1742,13 @@ async function processTelegramUpdate(job: Record<string, unknown>, controls: Eme
     if(orderError)throw new Error("MEMBER_LIBRARY_ORDER_READ_FAILED");
     const url = orders?.[0]?.id ? await issueMemberLibraryUrl(orders[0].id) : null;
     if(!url) {
-      await sendReservedText(token,chat.id,delivery.id,"Akses 365 materi khusus pembeli lunas. Ketik BELI untuk mendaftar.");
+      const web=await supabase.from("bp_fast_web_orders").select("id").eq("telegram_user_id",userId).eq("payment_method","TRANSFER").eq("mode","LIVE").eq("state","PAID").limit(1);
+      if(web.error)throw Error("WEB_PAID_READ");
+      if(web.data?.length){
+        await sendReservedText(token,chat.id,delivery.id,"Pembayaran website sudah lunas. Buka https://pebisnisdigital.up.railway.app/akses di browser tempat mendaftar. Jika pindah perangkat, gunakan kode akses cadangan dari halaman pendaftaran.");
+        return;
+      }
+      await sendReservedText(token,chat.id,delivery.id,"Akses 365 materi khusus pembeli lunas. Jika sudah mendaftar di website, periksa status pembayaran di halaman pendaftaran.");
       return;
     }
     try {
@@ -1779,6 +1785,12 @@ async function processTelegramUpdate(job: Record<string, unknown>, controls: Eme
   }
 
   if (checkoutRequested) {
+    const webMode=await supabase.from("bp_fast_web_config").select("mode").eq("id",true).maybeSingle();
+    if(webMode.error)throw Error("WEB_CHECKOUT_MODE_READ");
+    if(webMode.data?.mode==="MANUAL"){
+      await sendReservedText(token,chat.id,delivery.id,"Pembayaran QRIS sedang maintenance. Pendaftaran dan pembayaran dikelola melalui website resmi https://pebisnisdigital.up.railway.app/. Jika sudah transfer, buka halaman pendaftaran untuk menghubungkan bukti ke bot.");
+      return;
+    }
     if (!controls.checkout_enabled) {
       const botNotifications = await getBotNotificationSettings();
       await sendReservedText(token, chat.id, delivery.id, botNotifications.checkout_paused_text);
@@ -2704,7 +2716,7 @@ async function fastDailyCommand(action:DailyAction,workspaceId:string,userId:str
  }else if(mode==="HOLD"){
   body="Materi privat sedang disiapkan. Belum ada pengiriman otomatis.";
  }else if(action!=="canary"&&await fastDailyPaid(workspaceId,userId)){
-  body="Kamu sudah memiliki akses lengkap. Tidak perlu membeli ulang. Ketik AKSES untuk membuka materi pembeli lama.";
+  body="Kamu sudah memiliki akses lengkap. Tidak perlu membeli ulang. Ketik AKSES untuk membuka materi.";
  }else if(action==="canary"){
   if(mode!=="ENROLL"||!await fastDailyClaimCanary(userId,raw)){
    body="Undangan pengujian tidak berlaku. Hubungi admin.";
