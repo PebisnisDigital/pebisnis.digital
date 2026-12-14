@@ -14,7 +14,7 @@ return Application::configure(basePath: dirname(__DIR__))
     Route::post('/activate',[\App\Http\PilotWeb::class,'activate'])->middleware('throttle:5,1');
     Route::post('/login',[\App\Http\PilotWeb::class,'login'])->middleware('throttle:5,1');
     Route::post('/logout',[\App\Http\PilotWeb::class,'logout']);
-    Route::get('/admin/migrasi-member',[\App\Http\PilotWeb::class,'migration'])->middleware('throttle:30,1');
+    Route::get('/admin/migrasi-member',[\App\Http\PilotWeb::class,'migration'])->middleware('throttle:30,1')->name('bp.pilot.migration');
     Route::post('/pilot/migration/lookup',[\App\Http\PilotWeb::class,'migrationLookup'])->middleware('throttle:20,1');
     Route::post('/pilot/migration/stage',[\App\Http\PilotWeb::class,'migrationStage'])->middleware('throttle:4,1');
     Route::post('/pilot/migration/review',[\App\Http\PilotWeb::class,'blockerApprove'])->middleware('throttle:4,1');

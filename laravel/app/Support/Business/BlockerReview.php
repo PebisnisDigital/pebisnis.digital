@@ -5,11 +5,15 @@ final class BlockerReview{
  public const POLICY='24B8A1-v1';
  public static function report(array $snapshot,array $e,array $review=[]):array{
   $match=is_string($e['source_digest']??null)&&hash_equals($e['source_digest'],MigrationControl::digest($snapshot['members']));
-  $updates=[];$seen=[];
+  $updates=[];$seen=[];$details=[];$audit=[];
+  try{$audit=json_decode((string)getenv('BP_UPDATE_REVIEW_DETAIL'),true,16,JSON_THROW_ON_ERROR);foreach($audit['updates']??[] as $d){$h=$d['ref']??null;if(is_string($h)&&preg_match('/^[a-f0-9]{64}$/D',$h)&&!isset($details[$h]))$details[$h]=$d;}}catch(\Throwable){$details=[];}
+  $auditRefs=array_keys($details);$priorRefs=array_column($e['updates_detail']??[],'ref');sort($auditRefs);sort($priorRefs);$detailMatch=$auditRefs===$priorRefs&&count($auditRefs)>0;
   foreach($e['updates_detail']??[] as $u){
    $ref=$u['ref']??null;if(!is_string($ref)||!preg_match('/^[a-f0-9]{64}$/D',$ref)||isset($seen[$ref]))continue;$seen[$ref]=true;
    $decision=($u['responses']??0)>0?'RESPONSE_EVIDENCE_NO_REPLAY':(($u['claims']??0)>0?'CLAIM_EVIDENCE_NO_REPLAY':'MANUAL_REVIEW_NO_REPLAY');
-   $updates[]=['ref'=>$ref,'kind'=>$u['kind']??'other','received_at'=>$u['received_at']??null,'responses'=>$u['responses']??0,'claims'=>$u['claims']??0,'decision'=>$decision,'reviewed'=>($review['updates'][$ref]??false)===true];
+   $d=$detailMatch?($details[$ref]??[]):[];$rs=$d['responses']??[];$cs=$d['claims']??[];
+   $state=self::outcome($d);
+   $updates[]=['outcome'=>$state,'response_statuses'=>$rs,'claim_statuses'=>$cs,'ref'=>$ref,'kind'=>$u['kind']??'other','received_at'=>$u['received_at']??null,'responses'=>$u['responses']??0,'claims'=>$u['claims']??0,'decision'=>$decision,'reviewed'=>($review['updates'][$ref]??false)===true];
   }
   $paid=[];$evidence=[];foreach($e['paid_detail']??[] as $o)$evidence[$o['ref']]=$o;
   $buyers=0;foreach($snapshot['members'] as $m){if($m['payment']!=='LEGACY_PAID_REVIEW')continue;$buyers++;
@@ -19,7 +23,14 @@ final class BlockerReview{
   }
   $bound=($review['evidence_digest']??null)===self::evidenceDigest($e);
   if(!$bound)foreach($updates as &$u)$u['reviewed']=false;unset($u);
-  return ['source_match'=>$match,'observed_at'=>$e['observed_at']??null,'updates'=>$updates,'updates_complete'=>count($updates)===($e['updates_pending']??-1),'buyers'=>$buyers,'paid'=>$paid,'review'=>$bound?$review:[],'reviewed_count'=>count(array_filter($updates,fn($u)=>$u['reviewed'])),'pending_delete'=>$e['pending_delete']??null,'due'=>$e['pending_delete_due']??null,'dead'=>$e['jobs_dead']??null,'daily_send_eligible'=>0,'live_locked'=>true];
+  return ['detail_match'=>$detailMatch,'detail_observed_at'=>$detailMatch?($audit['observed_at']??null):null,'source_match'=>$match,'observed_at'=>$e['observed_at']??null,'updates'=>$updates,'updates_complete'=>count($updates)===($e['updates_pending']??-1),'buyers'=>$buyers,'paid'=>$paid,'review'=>$bound?$review:[],'reviewed_count'=>count(array_filter($updates,fn($u)=>$u['reviewed'])),'pending_delete'=>$e['pending_delete']??null,'due'=>$e['pending_delete_due']??null,'dead'=>$e['jobs_dead']??null,'daily_send_eligible'=>0,'live_locked'=>true];
+ }
+ public static function outcome(array $d):string{
+  if(!$d)return 'UNVERIFIED_HOLD';
+  if(($d['confirmed_response']??false)||($d['confirmed_claim']??false))return 'CONFIRMED_NO_REPLAY';
+  if(in_array('SENDING',$d['responses']??[],true))return 'UNCERTAIN_SENDING_NO_REPLAY';
+  if(in_array('FAILED',$d['responses']??[],true)||in_array('FAILED',$d['claims']??[],true))return 'FAILED_NO_REPLAY';
+  return 'MANUAL_REVIEW_NO_REPLAY';
  }
  public static function evidenceDigest(array $e):string{return hash('sha256',json_encode($e,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE));}
  // Pure compatibility contract: synthetic token only, never an Original token or public route.
