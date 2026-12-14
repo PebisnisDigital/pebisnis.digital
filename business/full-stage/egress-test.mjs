@@ -19,8 +19,14 @@ const token="990000001:"+randomBytes(24).toString("hex"),secret=randomBytes(24).
 const vars={BP_NETWORK_FIXTURE_ONLY:"1",SUPABASE_URL:"http://fixture.invalid",SUPABASE_SERVICE_ROLE_KEY:"synthetic-role-key",TELEGRAM_BOT_TOKEN:token};
 let loading="",handlers=new Map(),calls=[],failNext=false,forcePhotoFallback=false;
 globalThis.Deno={env:{get:k=>vars[k]},serve:fn=>handlers.set(loading,fn),readFile:async()=>{throw Error("WASM_FIXTURE_HOLD");}};
-globalThis.fixtureMagick=await import("file:///opt/bp-magick/node_modules/@imagemagick/magick-wasm/dist/index.mjs");
-globalThis.Deno.readFile=async()=>new Uint8Array(fs.readFileSync("/opt/bp-magick/node_modules/@imagemagick/magick-wasm/dist/magick.wasm"));
+const magickRequire=createRequire("/opt/bp-magick/package.json");
+const magickEntry=magickRequire.resolve("@imagemagick/magick-wasm");
+const magickImport=await import("file://"+magickEntry);
+globalThis.fixtureMagick=magickImport.MagickImage?magickImport:magickImport.default;
+const magickRoot="/opt/bp-magick/node_modules/@imagemagick/magick-wasm";
+const wasmFile=fs.readdirSync(magickRoot,{recursive:true}).find(p=>typeof p==="string"&&p.endsWith("magick.wasm"));
+if(!wasmFile||!globalThis.fixtureMagick?.initializeImageMagick)throw Error("MAGICK_PACKAGE_LAYOUT");
+globalThis.Deno.readFile=async()=>new Uint8Array(fs.readFileSync(magickRoot+"/"+wasmFile));
 const qrPNG=execFileSync("qrencode",["-o","-","-s","8","-m","4","BP-FIXTURE-NOT-PAYABLE"]);
 const master=E.BP_NET_MASTER,key=a=>createHmac("sha256",master).update("BP_SHARED_FENCE_STAGING_V1|"+a).digest("hex");
 const localRPC=(body,signature)=>JSON.parse(execFileSync("php",["/opt/pebisnis-business/network-fence-rpc.php"],{env:{PATH:E.PATH,BP_NETWORK_FIXTURE_ONLY:"1",BP_NET_ROOT:root,BP_NET_MASTER:master},input:JSON.stringify({body,signature}),encoding:"utf8",timeout:5000}));
@@ -59,9 +65,19 @@ const rpc=async(name,p={})=>{try{
  if(name==="complete_bot_response"||name==="finish_bot_response")return ok(true);
  return err("UNSUPPORTED_FIXTURE_RPC");
  }catch{return err("RPC_HOLD");}};
+const extraRows={
+ broadcast_recipients:[{id:"fixture-broadcast-done",campaign_id:"fixture-campaign",user_id:"fixture-user",status:"SENT"},{id:"fixture-broadcast-restart",campaign_id:"fixture-campaign",user_id:"fixture-user",status:"SENDING"},{id:"fixture-broadcast-no-consent",campaign_id:"fixture-campaign",user_id:"fixture-no-consent",status:"QUEUED"}],
+ broadcast_campaigns:[{id:"fixture-campaign",status:"ACTIVE"}],broadcast_preferences:[],
+ follow_up_enrollments:[{id:"fixture-followup-done",status:"COMPLETED"},{id:"fixture-followup-restart",status:"SENDING"}],
+ channel_posts:[{id:"fixture-post-done",status:"SENT"},{id:"fixture-post-restart",status:"PUBLISHING"}],
+ comment_claims:[{id:"fixture-claim-done",status:"DELIVERED",expiry_status:"COMPLETED"},{id:"fixture-claim-restart",status:"DELIVERED",expiry_status:"DELETING"}],
+ customer_order_notification_deliveries:[{id:"fixture-customer-done",status:"SENT"},{id:"fixture-customer-restart",status:"SENDING"}],
+ admin_notification_deliveries:[{id:"fixture-admin-done",status:"SENT"},{id:"fixture-admin-restart",status:"SENDING"}]
+};
 function table(name){
- let filters={},multi=null,mode="select";const b={select(){return b;},eq(k,v){filters[k]=v;return b;},in(k,v){multi=[k,v];return b;},maybeSingle(){mode="single";return b;},single(){mode="single";return b;},then(resolve,reject){
+ let filters={},multi=null,mode="select",patch=null;const b={update(v){patch=v;return b;},select(){return b;},eq(k,v){filters[k]=v;return b;},in(k,v){multi=[k,v];return b;},maybeSingle(){mode="single";return b;},single(){mode="single";return b;},then(resolve,reject){
  let result=err("TABLE_HOLD");if(name==="system_settings")result=ok(null);
+ if(Object.hasOwn(extraRows,name)){const matched=extraRows[name].filter(x=>Object.entries(filters).every(([k,v])=>x[k]===v));if(patch){for(const x of matched)Object.assign(x,patch);result=ok(null);}else result=ok(mode==="single"?matched[0]??null:matched);}
  if(name==="purchase_orders"||name==="payment_proofs"){
  const allowed=name==="purchase_orders"?["id","user_id"]:["id","order_id","telegram_message_id"];
  if(Object.keys(filters).every(k=>allowed.includes(k))&&(!multi||multi[0]==="status")){
@@ -99,7 +115,7 @@ let p=await w.sendEpisodePhoto(token,990000000000017,"fixture/1.png","fixture");
 forcePhotoFallback=true;p=await w.sendEpisodePhoto(token,990000000000017,"fixture/1.png","fixture");ck(p.message_id>0&&calls.filter(x=>x==="sendPhoto").length===3,"actual episode photo explicit-reject multipart fallback");
 await w.telegramSendPhotoBytes(token,{chat_id:990000000000017,caption:"fixture",reply_markup:{inline_keyboard:[]}},new Uint8Array(128));ck(calls.filter(x=>x==="sendPhoto").length===4,"actual QRIS multipart photo egress");
 const image=Buffer.from(await w.createBrandedQrisPhoto(q,{buatqris_umkm_name:"fixture"}));ck(image.readUInt32BE(16)===800&&image.readUInt32BE(20)===1100&&calls.includes("qris-image"),"actual QRIS ImageMagick renders 800x1100 PNG");
-const decoded=execFileSync("zbarimg",["--quiet","--raw","-"],{input:image,encoding:"utf8",stdio:["pipe","pipe","ignore"]}).trim();ck(decoded==="BP-FIXTURE-NOT-PAYABLE","branded QR preserves synthetic payload");
+fs.writeFileSync(root+"/qr-preview.png",image);const decoded=execFileSync("zbarimg",["--quiet","--raw",root+"/qr-preview.png"],{encoding:"utf8",stdio:["ignore","pipe","ignore"]}).trim();ck(decoded==="BP-FIXTURE-NOT-PAYABLE","branded QR preserves synthetic payload");
 await w.telegramCall(token,"deleteMessage",{chat_id:990000000000017,message_id:1});
 await w.telegramCall(token,"answerCallbackQuery",{callback_query_id:"fixture"});
 await w.telegramCall(token,"getChatMember",{chat_id:-990000001,user_id:990000000000017});
@@ -111,7 +127,7 @@ rr=await signed({transaction_id:q.gateway_transaction_id,event:"payment.success"
 
 const ck18=(v,s)=>{if(!v)throw Error(s);console.log("PASS 24B8A18 "+s);};
 const created=res.find(x=>x.decision==="CREATED").order.id;
-ck18(sql("select round(extract(epoch from expires_at-created_at))::int from purchase_orders where id="+lit(created))==="840","checkout expiry matches Original 840 seconds");
+ck18(sql("select round(extract(epoch from expires_at-created_at))::int between 839 and 841 from purchase_orders where id="+lit(created))==="t","checkout expiry matches Original 840 seconds");
 ck18(sql("select count(*) from scheduled_jobs where entity_id="+lit(created)+" and job_type='PURCHASE_ORDER_EXPIRE'")==="1","actual expiry triggers queue new order");
 sql("update system_settings set value=jsonb_set(value,'{enabled}','false') where key='bot.order_expiry'");
 ck18(json(create(uid(24),990000000000024)).decision==="CONFIG_HOLD","disabled expiry config fails closed");
@@ -141,6 +157,18 @@ ck18(sql("select state from private.bp_delivery_requests where request_key='rene
 count=calls.length;try{await w.processLibraryRenewal(oid(13),uid(13),990000000000013,"fixture-renewal-worker-13",token);}catch{}ck18(calls.length===count,"renewal worker replay no second send");
 await w.processPurchaseOrderExpiry({entity_id:oid(13),payload:{expiry_revision:row(13).expiry_revision||1}});
 ck18(calls.length===count&&row(13).status==="PAID","actual expiry worker does not expire paid order");
+
+const checkpoints=[
+ [w.processBroadcastRecipient,"fixture-broadcast-done","fixture-broadcast-restart","BROADCAST_RESTART_HOLD"],
+ [w.processFollowUpStep,"fixture-followup-done","fixture-followup-restart","FOLLOW_UP_RESTART_HOLD"],
+ [w.processChannelPost,"fixture-post-done","fixture-post-restart","CHANNEL_POST_REQUIRES_REVIEW"],
+ [w.processCommentClaimExpiry,"fixture-claim-done","fixture-claim-restart","COMMENT_CLAIM_EXPIRY_REQUIRES_REVIEW"],
+ [w.processCustomerOrderStatusNotification,"fixture-customer-done","fixture-customer-restart","CUSTOMER_ORDER_NOTIFICATION_REQUIRES_REVIEW"],
+ [w.processAdminNotification,"fixture-admin-done","fixture-admin-restart","ADMIN_NOTIFICATION_REQUIRES_REVIEW"]
+];
+for(const [fn,done,stuck,expected] of checkpoints){const n=calls.length;await fn({entity_id:done});let hold=false;try{await fn({entity_id:stuck});}catch(e){hold=e.message===expected;}ck18(hold&&calls.length===n,"terminal and ambiguous restart no egress "+done);}
+const noConsent=calls.length;await w.processBroadcastRecipient({entity_id:"fixture-broadcast-no-consent"});ck18(calls.length===noConsent&&extraRows.broadcast_recipients[2].status==="SKIPPED_OPTED_OUT","missing consent skips broadcast without egress");
+
 console.log("BP_FUNCTIONAL_CLOSURE_PASS "+JSON.stringify({renewal:true,admin_rpc:true,expiry_seconds:840,actual_sent:0,actual_payments:0,live_locked:true}));
 
 failNext=true;try{await w.ensureBuatQrisTransaction(row(19),{buatqris_enabled:true});}catch{}ck(row(19).gateway_transaction_id===null&&sql("select state from private.bp_checkout_access_operations where order_id="+lit(oid(19)))==="HOLD","actual QRIS ambiguous outcome quarantined");

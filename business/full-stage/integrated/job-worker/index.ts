@@ -1761,6 +1761,7 @@ async function processBroadcastRecipient(job: Record<string, unknown>) {
   if (recipientError || !recipientData) throw new Error("BROADCAST_RECIPIENT_NOT_FOUND");
   const recipient = recipientData as BroadcastRecipient;
   if (["SENT", "SKIPPED_OPTED_OUT", "BLOCKED", "OUTCOME_UNKNOWN"].includes(recipient.status)) return;
+  if(recipient.status==="SENDING")throw new OutcomeUnknownError("BROADCAST_RESTART_HOLD");
 
   const [{ data: campaignData, error: campaignError }, { data: preference, error: preferenceError }] = await Promise.all([
     supabase.from("broadcast_campaigns").select("id,message_parts,media_type,media_url,button_text,button_url,status").eq("id", recipient.campaign_id).maybeSingle(),
@@ -1770,7 +1771,7 @@ async function processBroadcastRecipient(job: Record<string, unknown>) {
   if (preferenceError) throw new Error("BROADCAST_PREFERENCE_READ_FAILED");
   const campaign = campaignData as BroadcastCampaign;
   if (["PAUSED", "CANCELLED"].includes(campaign.status)) return;
-  if (preference?.subscribed === false) {
+  if (preference?.subscribed !== true) {
     await supabase.from("broadcast_recipients").update({ status: "SKIPPED_OPTED_OUT", updated_at: new Date().toISOString() }).eq("id", recipient.id);
     await refreshBroadcastCampaign(recipient.campaign_id);
     return;
@@ -1859,6 +1860,7 @@ async function processFollowUpStep(job: Record<string, unknown>) {
   if (enrollmentError || !enrollmentData) throw new Error("FOLLOW_UP_ENROLLMENT_NOT_FOUND");
   const enrollment = enrollmentData as FollowUpEnrollment;
   if (["COMPLETED", "CANCELLED", "BLOCKED", "OUTCOME_UNKNOWN"].includes(enrollment.status)) return;
+  if(enrollment.status==="SENDING")throw new OutcomeUnknownError("FOLLOW_UP_RESTART_HOLD");
 
   const [{ data: automation, error: automationError }, { data: orderData, error: orderError }, savedCheckoutSettings] = await Promise.all([
     supabase.from("follow_up_automations").select("status").eq("id", enrollment.automation_id).maybeSingle(),
@@ -2003,7 +2005,7 @@ async function processPurchaseOrderExpiry(job: Record<string, unknown>) {
   if (order.status === "PENDING_VERIFICATION" || order.status === "PAID" || order.status === "CANCELLED") return;
   if (order.status === "PENDING_PAYMENT" && new Date(order.expires_at ?? 0).getTime() > Date.now()) return;
   if (order.status === "EXPIRED" && order.expiry_notice_status === "SENT") return;
-  if (order.expiry_notice_status === "OUTCOME_UNKNOWN") throw new OutcomeUnknownError("ORDER_EXPIRY_NOTICE_REQUIRES_REVIEW");
+  if (["OUTCOME_UNKNOWN","SENDING"].includes(order.expiry_notice_status)) throw new OutcomeUnknownError("ORDER_EXPIRY_NOTICE_REQUIRES_REVIEW");
 
   if (order.status === "PENDING_PAYMENT") {
     const { data: expired, error: expireError } = await supabase.from("purchase_orders").update({
@@ -2080,7 +2082,7 @@ async function processChannelPost(job: Record<string, unknown>) {
   if (postError || !post) throw new Error("CHANNEL_POST_NOT_FOUND");
   const channelPost = post as ChannelPost;
   if (channelPost.status === "SENT" || channelPost.status === "CANCELLED") return;
-  if (channelPost.status === "OUTCOME_UNKNOWN") throw new OutcomeUnknownError("CHANNEL_POST_REQUIRES_REVIEW");
+  if (["OUTCOME_UNKNOWN","PUBLISHING"].includes(channelPost.status)) throw new OutcomeUnknownError("CHANNEL_POST_REQUIRES_REVIEW");
   if (!["SCHEDULED", "FAILED", "PUBLISHING"].includes(channelPost.status)) {
     throw new Error(`CHANNEL_POST_INVALID_STATUS:${channelPost.status}`);
   }
@@ -2145,7 +2147,7 @@ async function processCommentClaimExpiry(job: Record<string, unknown>) {
   const claim = claimData as ExpiringClaim;
   if (claim.status !== "DELIVERED") throw new Error(`COMMENT_CLAIM_NOT_DELIVERED:${claim.status}`);
   if (claim.expiry_status === "COMPLETED") return;
-  if (claim.expiry_status === "OUTCOME_UNKNOWN") throw new OutcomeUnknownError("COMMENT_CLAIM_EXPIRY_REQUIRES_REVIEW");
+  if (["OUTCOME_UNKNOWN","DELETING"].includes(claim.expiry_status)) throw new OutcomeUnknownError("COMMENT_CLAIM_EXPIRY_REQUIRES_REVIEW");
 
   const [{ data: user, error: userError }, savedSettings, token] = await Promise.all([
     supabase.from("users").select("private_chat_id").eq("id", claim.user_id).maybeSingle(),
@@ -2258,7 +2260,7 @@ async function processCustomerOrderStatusNotification(job: Record<string, unknow
     .select("id,order_id,order_status,status,telegram_message_id").eq("id", deliveryId).maybeSingle();
   if (deliveryError || !delivery) throw new Error("CUSTOMER_ORDER_NOTIFICATION_NOT_FOUND");
   if (["SENT", "SKIPPED", "BLOCKED"].includes(delivery.status)) return;
-  if (delivery.status === "OUTCOME_UNKNOWN") throw new OutcomeUnknownError("CUSTOMER_ORDER_NOTIFICATION_REQUIRES_REVIEW");
+  if (["OUTCOME_UNKNOWN","SENDING"].includes(delivery.status)) throw new OutcomeUnknownError("CUSTOMER_ORDER_NOTIFICATION_REQUIRES_REVIEW");
 
   const { data: orderData, error: orderError } = await supabase.from("purchase_orders")
     .select("id,order_number,user_id,product_label,amount_idr,private_chat_id,status")
@@ -2309,7 +2311,7 @@ async function processAdminNotification(job: Record<string, unknown>) {
     .eq("id", deliveryId).maybeSingle();
   if (deliveryError || !delivery) throw new Error("ADMIN_NOTIFICATION_NOT_FOUND");
   if (delivery.status === "SENT" || delivery.status === "SKIPPED") return;
-  if (delivery.status === "OUTCOME_UNKNOWN") throw new OutcomeUnknownError("ADMIN_NOTIFICATION_REQUIRES_REVIEW");
+  if (["OUTCOME_UNKNOWN","SENDING"].includes(delivery.status)) throw new OutcomeUnknownError("ADMIN_NOTIFICATION_REQUIRES_REVIEW");
 
   const savedSettings = await getSetting<Partial<AdminNotificationSettings>>("bot.admin_notifications");
   const settings = { ...DEFAULT_ADMIN_NOTIFICATIONS, ...(savedSettings ?? {}) };
