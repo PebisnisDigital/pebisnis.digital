@@ -13,28 +13,27 @@ async function read(req){let s="";for await(const c of req){s+=c;if(s.length>409
 const listen=async server=>{await new Promise((resolve,reject)=>{server.once("error",reject);server.listen(0,"127.0.0.1",resolve)});return server.address().port;};
 const close=server=>new Promise(resolve=>server.close(resolve));
 const php=(script,input,extra={},args=[])=>JSON.parse(execFileSync("php",["/opt/pebisnis-business/"+script,...args],{input:JSON.stringify(input),encoding:"utf8",timeout:5000,env:{...env,...extra}}));
-const fence=createServer(async(req,res)=>{try{if(req.method!=="POST"||req.url!=="/fence")return reply(res,held("DENIED"),404);const body=await read(req);const signature=req.headers["x-fence-signature"]||"";const r=php("network-fence-rpc.php",{body,signature},{BP_NET_MASTER:master});reply(res,r);}catch{reply(res,held("FENCE_HOLD"),503);}});
-let fencePort=await listen(fence);
+const reservePort=async()=>{const server=createServer();const p=await listen(server);await close(server);return p;};
+const fencePort=await reservePort(),origPort=await reservePort(),v3Port=await reservePort();
+if(new Set([fencePort,origPort,v3Port]).size!==3)throw Error("PORT_COLLISION");
+const children=new Set();
+const launch=(cmd,args,extra)=>{const p=spawn(cmd,args,{env:{...env,...extra},stdio:"ignore"});children.add(p);return p;};
+const stop=async p=>{if(p.exitCode===null&&p.signalCode===null){await new Promise(resolve=>{p.once("exit",resolve);p.kill();});}children.delete(p);};
+const launchFence=()=>launch("node",["/opt/pebisnis-business/network-node-server.mjs"],{BP_NET_ROLE:"FENCE",BP_NET_PORT:String(fencePort),BP_NET_MASTER:master});
+let fence=launchFence();
+const original=launch("node",["/opt/pebisnis-business/network-node-server.mjs"],{BP_NET_ROLE:"ORIGINAL",BP_NET_PORT:String(origPort),BP_NET_FENCE_PORT:String(fencePort),BP_NET_ACTOR_KEY:key("ORIGINAL"),BP_NET_HTTP_KEY:httpKey});
+const v3=launch("php",["-S","127.0.0.1:"+v3Port,"/opt/pebisnis-business/network-v3-router.php"],{BP_NET_HTTP_KEY:httpKey,BP_NET_FENCE_PORT:String(fencePort),BP_NET_ACTOR_KEY:key("V3")});
 const call=async(port,path,body,headers={})=>{const r=await fetch("http://127.0.0.1:"+port+path,{method:"POST",headers:{"Content-Type":"application/json",...headers},body,redirect:"error",signal:AbortSignal.timeout(3500)});return {status:r.status,...await r.json()};};
 const rpc=(body,sig)=>call(fencePort,"/fence",body,{"X-Fence-Signature":sig});
 const client=a=>stagingClient(a,b=>sign(a,b),rpc,()=>randomBytes(16).toString("hex"));
 const orig=client("ORIGINAL"),ctrl=client("CONTROL");
-const original=createServer(async(req,res)=>{try{
- if(req.method!=="POST"||req.url!=="/egress"||req.headers["x-fixture-key"]!==httpKey)return reply(res,held("DENIED"),403);
- const x=JSON.parse(await read(req)),{job,epoch,operation}=x;if(!/^fixture-[A-Za-z0-9_-]{1,64}$/.test(job)||!Number.isSafeInteger(epoch)||!["TELEGRAM_SEND_MESSAGE","TELEGRAM_SEND_PHOTO","TELEGRAM_DELETE","QRIS_CREATE"].includes(operation))return reply(res,held("SCOPE_DENIED"),400);
- const p=await orig("permit",{job,epoch,operation});if(p.result!=="PERMITTED_MOCK")return reply(res,p);
- const outcome=x.outcome==="AMBIGUOUS"?"AMBIGUOUS":"ACK";
- const local=php("network-actor-store.php",{job,epoch,operation,result:outcome},{},["ORIGINAL"]);if(!local.inserted)throw Error("DUPLICATE");
- reply(res,await orig("complete",{job,epoch,operation,outcome}));
- }catch{reply(res,held("FENCE_OR_RUNTIME_HOLD"),503);}});
-const origPort=await listen(original);
-const reserve=createServer();const v3Port=await listen(reserve);await close(reserve);
-let v3=spawn("php",["-S","127.0.0.1:"+v3Port,"/opt/pebisnis-business/network-v3-router.php"],{env:{...env,BP_NET_HTTP_KEY:httpKey,BP_NET_FENCE_PORT:String(fencePort),BP_NET_ACTOR_KEY:key("V3")},stdio:"ignore"});
+const ready=async(port,path)=>{for(let i=0;i<40;i++){try{await call(port,path,"{}",{});return;}catch{await new Promise(r=>setTimeout(r,100));}}throw Error("SERVICE_NOT_READY");};
 const send=(port,epoch,job,operation="TELEGRAM_SEND_MESSAGE",extra={})=>call(port,"/egress",JSON.stringify({epoch,job,operation,...extra}),{"X-Fixture-Key":httpKey});
 const ck=(x,s)=>{if(!x)throw Error(s);console.log("PASS 24B8A13 "+s);};
 const proof=Object.fromEntries(["sender_stopped","all_egress_fenced","queues_reconciled","webhook_owner_verified","backup_verified","access_parity","operator_approved"].map(x=>[x,true]));
 try{
- for(let i=0;i<40;i++){try{await call(v3Port,"/egress","{}",{});break}catch{await new Promise(r=>setTimeout(r,100));}}
+ await Promise.all([ready(fencePort,'/fence'),ready(origPort,'/egress'),ready(v3Port,'/egress')]);
+ ck(new Set([fence.pid,original.pid,v3.pid]).size===3,'three independent service processes');
  ck((await call(v3Port,"/egress","{}",{})).status===403,"private V3 HTTP auth");
  ck((await call(origPort,"/egress","{}",{})).status===403,"private Original HTTP auth");
  ck((await rpc("{}", "0".repeat(64))).result==="AUTH_DENIED","fence rejects invalid signature");
@@ -50,7 +49,7 @@ try{
  ck((await send(v3Port,2,"fixture-stale-v3")).result==="FENCE_DENIED"&&(await send(origPort,3,"fixture-ambiguous","TELEGRAM_SEND_PHOTO",{outcome:"AMBIGUOUS"})).result==="COMPLETED_MOCK","ambiguity recorded");
  ck((await ctrl("inspect")).state.phase==="HOLD"&&(await send(origPort,3,"fixture-after-hold")).result==="FENCE_DENIED","emergency hold across processes");
  ck(php("network-actor-store.php",{action:"count"},{},["ORIGINAL"]).count===2&&php("network-actor-store.php",{action:"count"},{},["V3"]).count===1,"separate persistent synthetic actor databases");
- await close(fence);ck((await send(v3Port,3,"fixture-unavailable")).result==="FENCE_OR_RUNTIME_HOLD","fence network outage fails closed");
- fencePort=await listen(fence);ck((await ctrl("inspect")).state.phase==="HOLD","fence HTTP restart retains hold");
+ await stop(fence);ck((await send(v3Port,3,"fixture-unavailable")).result==="FENCE_OR_RUNTIME_HOLD","fence network outage fails closed");
+ fence=launchFence();await ready(fencePort,'/fence');ck((await ctrl("inspect")).state.phase==="HOLD","fence HTTP restart retains hold");
  console.log("BP_NETWORK_STAGING_PASS "+JSON.stringify({http_processes:3,actor_databases:2,fence_database:1,actual_sent:0,actual_payments:0,loopback_only:true}));
-}finally{v3.kill();await close(original);if(fence.listening)await close(fence);}
+}finally{await Promise.all([...children].map(stop));}

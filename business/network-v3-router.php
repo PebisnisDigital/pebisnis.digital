@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require '/var/www/html/app/Support/Business/FencedV3Adapter.php';
 function answer(array $x,int $status=200):never{http_response_code($status);header('Content-Type: application/json');header('Cache-Control: no-store');echo json_encode($x,JSON_THROW_ON_ERROR);exit;}
 function result(string $r):array{return ['mode'=>'STAGING_ONLY','result'=>$r,'actual_sent'=>0,'actual_payments'=>0];}
 function fence(string $action,array $fields):array{
@@ -14,9 +15,9 @@ try{
  $x=json_decode(file_get_contents('php://input',false,null,0,4096),true,12,JSON_THROW_ON_ERROR);
  $job=$x['job']??null;$epoch=$x['epoch']??null;$operation=$x['operation']??null;
  if(!is_string($job)||!preg_match('/^fixture-[A-Za-z0-9_-]{1,64}$/D',$job)||!is_int($epoch)||!in_array($operation,['TELEGRAM_SEND_MESSAGE','TELEGRAM_SEND_PHOTO','TELEGRAM_DELETE','QRIS_CREATE'],true))answer(result('SCOPE_DENIED'),400);
- $fields=compact('job','epoch','operation');$p=fence('permit',$fields);if($p['result']!=='PERMITTED_MOCK')answer($p);
+  $r=\App\Support\Business\FencedV3Adapter::networkFixture($epoch,$job,$operation,'fence',function(array $fields){extract($fields,EXTR_SKIP);
  $root=getenv('BP_NET_ROOT');if(!preg_match('~^/tmp/bp-netstage-[a-f0-9]{24}$~D',$root))throw new RuntimeException('ROOT');
  $db=new PDO('sqlite:'.$root.'/v3.sqlite',null,null,[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION]);$db->exec('PRAGMA busy_timeout=3000; CREATE TABLE IF NOT EXISTS jobs(job TEXT PRIMARY KEY,operation TEXT NOT NULL,epoch INTEGER NOT NULL,result TEXT NOT NULL)');
  $q=$db->prepare('INSERT OR IGNORE INTO jobs VALUES(?,?,?,?)');$q->execute([$job,$operation,$epoch,'ACK']);if($q->rowCount()!==1)throw new RuntimeException('LOCAL_DUPLICATE');
- answer(fence('complete',$fields+['outcome'=>'ACK']));
+ });answer($r);
 }catch(Throwable){answer(result('FENCE_OR_RUNTIME_HOLD'),503);}
