@@ -17,4 +17,5 @@ JOIN public.prompt_versions pv ON pv.id=cp.prompt_version_id
 LEFT JOIN public.prompts p ON p.id=cp.prompt_id
 JOIN storage.objects so ON so.bucket_id='channel-post-images' AND so.name=cp.image_path
 WHERE ci.status='ACTIVE'
-ORDER BY ci.day_number;
+ORDER BY ci.day_number
+LIMIT 365;

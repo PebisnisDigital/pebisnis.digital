@@ -30,7 +30,15 @@ final class PilotWeb{
  }
  public function logout(Request $r){self::guard($r);$r->session()->invalidate();$r->session()->regenerateToken();return redirect('/admin');}
  public function import(Request $r){self::guard($r);abort_if(in_array(\App\Support\Business\PilotS3Import::status()['state'],['QUEUED','FAILED'],true),409,'Impor S3 sedang tersedia.');$r->validate(['bundle'=>'required|file|max:112640','confirm'=>'accepted']);P::import($r->file('bundle')->getRealPath());return redirect('/admin')->with('notice','365 episode dan media berhasil diverifikasi dan dipublikasikan untuk pilot.');}
- public function sourceImport(Request $r){self::guard($r);$r->validate(['metadata'=>'required|file|max:4096','confirm'=>'accepted']);\App\Support\Business\PilotS3Import::start($r->file('metadata')->getRealPath());return redirect('/admin')->with('notice','Impor S3 dijadwalkan. Pantau status pada halaman ini.');}
+ public function sourceImport(Request $r){
+  self::guard($r);$r->validate(['metadata'=>'required|file|max:4096','confirm'=>'accepted']);
+  try{\App\Support\Business\PilotS3Import::start($r->file('metadata')->getRealPath());}
+  catch(\Symfony\Component\HttpKernel\Exception\HttpExceptionInterface $e){
+   if(!in_array($e->getStatusCode(),[409,422],true))throw $e;
+   return redirect('/admin')->withErrors(['metadata'=>$e->getMessage()?:'Impor ditolak. Periksa file dan status S3.']);
+  }
+  return redirect('/admin')->with('notice','Impor S3 dijadwalkan. Pantau status pada halaman ini.');
+ }
  public function connect(Request $r){self::guard($r);$d=$r->validate(['bot_token'=>'required|string|max:128','bot_id'=>'required|string|regex:/^[1-9][0-9]{5,15}$/D','confirm'=>'accepted']);P::connect($d['bot_token'],$d['bot_id']);return redirect('/admin')->with('notice','Bot baru terhubung.');}
  public function invite(Request $r){self::guard($r);$d=$r->validate(['recipient'=>'required|string|regex:/^[1-9][0-9]{0,15}$/D','confirm'=>'accepted']);return redirect('/admin')->with('pilot_invite',P::invite((int)$d['recipient']));}
  public function schedule(Request $r){self::guard($r);$d=$r->validate(['enabled'=>'required|in:0,1','hour'=>'required|integer|min:0|max:23','confirm'=>'accepted']);P::enable((string)$d['enabled']==='1',(int)$d['hour']);return redirect('/admin');}

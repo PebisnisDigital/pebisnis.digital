@@ -21,16 +21,23 @@ final class PilotS3Import{
   $fp=fopen($path,'rb');abort_unless($fp,422);$rows=[];
   try{
    $h=fgetcsv($fp,0,',','"','');if(is_array($h)&&isset($h[0]))$h[0]=preg_replace('/^\xEF\xBB\xBF/','',$h[0]);
-   abort_unless($h===self::HEAD,422,'Header CSV tidak cocok dengan SQL ekspor.');
+   $h=is_array($h)?array_map(fn($v)=>trim((string)$v),$h):[];
+   abort_unless(count($h)===count(self::HEAD)&&count(array_unique($h))===count(self::HEAD)&&!array_diff(self::HEAD,$h),422,'Header CSV tidak cocok. Ekspor CSV langsung dari hasil SQL, jangan simpan ulang lewat Excel.');
    while(($row=fgetcsv($fp,0,',','"',''))!==false){
-    abort_unless(count($row)===count(self::HEAD)&&count($rows)<365,422,'Baris CSV tidak valid.');
-    $r=array_combine(self::HEAD,$row);abort_unless(ctype_digit($r['episode'])&&ctype_digit($r['source_image_size']),422,'Nomor episode atau ukuran gambar salah.');
+    if($row===[null]||$row===[''])continue;
+    $line=count($rows)+2;
+    abort_unless(count($row)===count(self::HEAD)&&count($rows)<365,422,'Format CSV salah pada baris '.$line.'.');
+    $r=array_combine($h,$row);$r=array_replace(array_fill_keys(self::HEAD,''),$r);
+    $r['episode']=trim((string)$r['episode']);$r['source_image_size']=trim((string)$r['source_image_size']);
+    abort_unless(ctype_digit($r['episode'])&&ctype_digit($r['source_image_size']),422,'Nomor episode atau ukuran gambar salah pada baris '.$line.'.');
     $r['episode']=(int)$r['episode'];$r['source_image_size']=(int)$r['source_image_size'];
     $path=$r['image_path'];abort_unless(strlen($path)<=500&&str_starts_with($path,'9337ae4d-15f0-4f34-80b0-bb9b7a29c87d/')&&!preg_match('/[\x00-\x1f\x7f]/',$path)&&!array_intersect(explode('/',$path),['','.','..']),422,'Path gambar tidak sah.');
     $r['text_sha256']=hash('sha256',$r['parts_json']);$r['media_bytes']=$r['source_image_size'];$r['media_sha256']=str_repeat('0',64);$rows[]=$r;
    }
   }finally{fclose($fp);}
-  try{$rows=CatalogBundle::validate(['version'=>1,'source_project'=>CatalogBundle::SOURCE,'episodes'=>$rows]);}catch(\Throwable){abort(422,'Metadata 365 episode tidak lengkap atau rusak.');}
+  abort_unless(count($rows)===365,422,'CSV berisi '.count($rows).'/365 episode. Pilih No limit atau 500/1000 rows di SQL Editor, RUN ulang, kemudian Export CSV.');
+  try{$rows=CatalogBundle::validate(['version'=>1,'source_project'=>CatalogBundle::SOURCE,'episodes'=>$rows]);}
+  catch(\Throwable $e){$reason=in_array($e->getMessage(),['Invalid episode','Invalid provenance','Multiple source workspaces','Invalid title or pillar','Invalid image source','Text hash mismatch','Invalid parts','Empty text part','Invalid media hash'],true)?$e->getMessage():'Format JSON materi tidak valid';abort(422,'Validasi metadata gagal: '.$reason.'.');}
   abort_if(array_sum(array_column($rows,'source_image_size'))>115*1024*1024,422,'Volume gambar melampaui batas.');
   return $rows;
  }
