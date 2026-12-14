@@ -1,0 +1,1 @@
+(()=>{const token=location.hash.slice(1);history.replaceState(null,"",location.pathname);if(!/^[a-f0-9]{64}$/.test(token))return;document.getElementById("partner-magic-token").value=token;document.getElementById("partner-magic-submit").disabled=false;document.getElementById("partner-magic-message").textContent="Tekan tombol untuk masuk.";})();

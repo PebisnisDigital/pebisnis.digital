@@ -8,14 +8,22 @@ use Illuminate\Support\Str;
 final class BotAdmin{
  public const ORIGINAL='6dd76a1e-40c2-4f77-918d-3ab30af1d201';
  private static function call(array $p):array{return FastWeb::call($p);}
+ private static function magicPrincipal(Request $r):?array{
+  $id=$r->session()->get('bp_magic_business');$epoch=$r->session()->get('bp_magic_epoch');$until=$r->session()->get('bp_magic_until');
+  if(!is_string($id)||!Str::isUuid($id)||!is_int($epoch)||!is_int($until)||$until<=time())return null;
+  $res=self::call(['action'=>'partner_magic','change'=>'validate','id'=>$id,'epoch'=>$epoch]);$b=$res['business']??null;
+  return ($res['ok']??false)===true&&is_array($b)&&($b['id']??null)===$id&&($b['admin_enabled']??false)===true?$b:null;
+ }
  public static function originalSignedIn(Request $r):bool{
   if(PilotWeb::isSignedIn($r))return true;
+  if($r->session()->has('bp_magic_business'))return (self::magicPrincipal($r)['id']??null)===self::ORIGINAL;
   $v=$r->session()->get('bp_original_bot_admin');if(!is_string($v))return false;
   $a=DB::table('bp_admin_account')->where('id',1)->first();
   return $a&&$a->activated_at&&is_string($a->password_hash)&&hash_equals(strtolower(trim((string)getenv('BUSINESS_ADMIN_EMAIL'))),$a->email)&&hash_equals(hash_hmac('sha256','bot-admin:'.$a->email,$a->password_hash),$v);
  }
  private static function principal(Request $r):?array{
   PilotApp::guard();
+  if($r->session()->has('bp_magic_business'))return self::magicPrincipal($r);
   if(self::originalSignedIn($r)){return self::call(['action'=>'business_get','id'=>self::ORIGINAL])['business']??null;}
   $id=$r->session()->get('bp_partner_id');$sig=$r->session()->get('bp_partner_sig');
   if(!is_string($id)||!Str::isUuid($id)||$id===self::ORIGINAL||!is_string($sig))return null;
@@ -42,7 +50,7 @@ final class BotAdmin{
   abort_if(strlen($pw)>72||str_contains($pw,"\0"),403);$rate='bot-login:'.hash('sha256',$r->ip().':'.$email);
   abort_if(RateLimiter::tooManyAttempts($rate,5),429);RateLimiter::hit($rate,600);
   $a=DB::table('bp_admin_account')->where('id',1)->first();
-  $r->session()->forget(['pilot_admin','bp_original_bot_admin','bp_partner_id','bp_partner_sig']);
+  $r->session()->forget(['pilot_admin','bp_original_bot_admin','bp_partner_id','bp_partner_sig','bp_magic_business','bp_magic_epoch','bp_magic_until']);
   if($a&&$a->activated_at&&$email===strtolower(trim((string)getenv('BUSINESS_ADMIN_EMAIL')))&&$email===$a->email&&is_string($a->password_hash)&&password_verify($pw,$a->password_hash)){
    $r->session()->regenerate();$r->session()->put('bp_original_bot_admin',hash_hmac('sha256','bot-admin:'.$a->email,$a->password_hash));
   }else{
@@ -51,6 +59,24 @@ final class BotAdmin{
    $r->session()->regenerate();$r->session()->put(['bp_partner_id'=>$b['id'],'bp_partner_sig'=>hash_hmac('sha256',$b['id'].':'.$b['admin_email'],$h)]);
   }
   RateLimiter::clear($rate);$transfer=$r->session()->pull('bp_transfer_after_login',false)===true;return redirect($transfer&&self::originalSignedIn($r)?'/admin/transfer':'/admin');
+ }
+ public function magicPage(){PilotApp::guard();return view('business.partner-magic');}
+ public function magicRedeem(Request $r){
+  PilotApp::guard();$d=$r->validate(['magic_token'=>'required|string|regex:/^[a-f0-9]{64}$/D']);
+  $res=self::call(['action'=>'partner_magic','change'=>'redeem','token_hash'=>hash('sha256',$d['magic_token'])]);$b=$res['business']??null;
+  if(!($res['ok']??false)||!is_array($b)||!Str::isUuid($b['id']??'')||!is_numeric($res['epoch']??null))return redirect('/mitra/masuk')->with('notice','Link tidak berlaku, sudah digunakan, atau kedaluwarsa. Minta link baru.');
+  // Do not retain any platform session or other tenant access.
+  $r->session()->invalidate();$r->session()->regenerateToken();
+  $r->session()->put(['bp_magic_business'=>$b['id'],'bp_magic_epoch'=>(int)$res['epoch'],'bp_magic_until'=>time()+7*86400]);
+  return redirect('/admin');
+ }
+ public function magicManage(Request $r,string $id){
+  self::super($r);$d=$r->validate(['change'=>'required|in:issue,revoke','confirm'=>'accepted']);
+  $token=bin2hex(random_bytes(32));$p=['action'=>'partner_magic','change'=>$d['change'],'id'=>$id];
+  if($d['change']==='issue')$p['token_hash']=hash('sha256',$token);
+  $res=self::call($p);if(!($res['ok']??false))return redirect('/superadmin/mitra')->with('notice','Link gagal diproses. Periksa status akses mitra.');
+  if($d['change']==='revoke')return redirect('/superadmin/mitra')->with('notice','Magic link dan seluruh sesi magic link mitra dicabut.');
+  return redirect('/superadmin/mitra')->with('partner_magic_once',['id'=>$id,'url'=>'https://pebisnisdigital.up.railway.app/mitra/masuk#'.$token,'expires'=>$res['expires_at']??null]);
  }
  public function logout(Request $r){$r->session()->invalidate();$r->session()->regenerateToken();return redirect('/admin');}
  public function settings(Request $r){
@@ -69,17 +95,16 @@ final class BotAdmin{
  }
  public function partners(Request $r){
   self::super($r);$res=self::call(['action'=>'business_list']);
-  return view('business.platform-partners',['businesses'=>$res['businesses']??[],'available'=>($res['ok']??false)===true]);
+  return view('business.platform-partners',['businesses'=>$res['businesses']??[],'available'=>($res['ok']??false)===true,'magic'=>$r->session()->pull('partner_magic_once')]);
  }
  public function add(Request $r){
   self::super($r);
-  $d=$r->validate(['name'=>'required|string|min:2|max:100','owner_name'=>'required|string|min:2|max:100','admin_email'=>'required|email|max:190','partner_password'=>'required|string|min:14|max:72|confirmed','bot_token'=>'required|string|regex:/^[1-9][0-9]{5,15}:[A-Za-z0-9_-]{25,100}$/D','confirm'=>'accepted']);
-  abort_if(strlen($d['partner_password'])>72||str_contains($d['partner_password'],"\0"),422);
+  $d=$r->validate(['name'=>'required|string|min:2|max:100','owner_name'=>'required|string|min:2|max:100','admin_email'=>'required|email|max:190','bot_token'=>'required|string|regex:/^[1-9][0-9]{5,15}:[A-Za-z0-9_-]{25,100}$/D','confirm'=>'accepted']);
   try{$res=Http::withOptions(['allow_redirects'=>false,'verify'=>true])->connectTimeout(5)->timeout(10)->get('https://api.telegram.org/bot'.$d['bot_token'].'/getMe');$bot=$res->json('result');}catch(\Throwable){$bot=null;}
   if(!is_array($bot)||($bot['is_bot']??false)!==true||!is_string($bot['username']??null)||strtolower($bot['username'])==='pebisnis_digital_bot'||(string)($bot['id']??'')==='9215947496'||!str_starts_with($d['bot_token'],(string)$bot['id'].':'))return redirect('/superadmin/mitra')->with('notice','Token bot tidak valid atau bot Original dilindungi. Gunakan bot baru.');
   $id=(string)Str::uuid();
-  $x=self::call(['action'=>'business_create','id'=>$id,'name'=>trim($d['name']),'owner_name'=>trim($d['owner_name']),'admin_email'=>strtolower(trim($d['admin_email'])),'password_hash'=>password_hash($d['partner_password'],PASSWORD_BCRYPT),'bot_username'=>strtolower($bot['username']),'bot_id'=>(string)$bot['id'],'bot_token_enc'=>Crypt::encryptString(json_encode(['id'=>$id,'token'=>$d['bot_token']],JSON_THROW_ON_ERROR))]);
-  return redirect('/superadmin/mitra')->with('notice',($x['ok']??false)?'Mitra dan identitas bot terdaftar. Admin bisa login. Pengiriman dan penjualan tetap DRAFT.':'Mitra tidak tersimpan. Periksa email atau bot yang sudah terdaftar.');
+  $x=self::call(['action'=>'business_create','id'=>$id,'name'=>trim($d['name']),'owner_name'=>trim($d['owner_name']),'admin_email'=>strtolower(trim($d['admin_email'])),'password_hash'=>password_hash(bin2hex(random_bytes(32)),PASSWORD_BCRYPT),'bot_username'=>strtolower($bot['username']),'bot_id'=>(string)$bot['id'],'bot_token_enc'=>Crypt::encryptString(json_encode(['id'=>$id,'token'=>$d['bot_token']],JSON_THROW_ON_ERROR))]);
+  return redirect('/superadmin/mitra')->with('notice',($x['ok']??false)?'Mitra dan identitas bot terdaftar. Buat magic link pada kartu mitra. Pengiriman dan penjualan tetap DRAFT.':'Mitra tidak tersimpan. Periksa email atau bot yang sudah terdaftar.');
  }
  public function changeBot(Request $r,string $id){
   self::super($r);abort_if($id===self::ORIGINAL,403);

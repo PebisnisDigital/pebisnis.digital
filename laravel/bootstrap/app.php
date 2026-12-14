@@ -12,6 +12,9 @@ return Application::configure(basePath: dirname(__DIR__))
    Route::middleware('web')->group(function(){
     Route::get('/',[\App\Http\ReleaseLanding::class,'page'])->name('bp.pilot.release');
     Route::get('/superadmin',[\App\Http\PilotWeb::class,'page']);
+    Route::get('/mitra/masuk',[\App\Http\BotAdmin::class,'magicPage'])->name('bp.partner.magic');
+    Route::post('/mitra/masuk',[\App\Http\BotAdmin::class,'magicRedeem'])->middleware('throttle:10,1')->block(30,10);
+    Route::post('/superadmin/mitra/{id}/magic',[\App\Http\BotAdmin::class,'magicManage'])->whereUuid('id')->middleware('throttle:10,1');
     Route::get('/superadmin/mitra',[\App\Http\BotAdmin::class,'partners'])->middleware('throttle:40,1');
     Route::post('/superadmin/mitra',[\App\Http\BotAdmin::class,'add'])->middleware('throttle:8,1');
     Route::post('/superadmin/mitra/{id}/bot',[\App\Http\BotAdmin::class,'changeBot'])->whereUuid('id')->middleware('throttle:8,1');

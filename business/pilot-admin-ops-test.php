@@ -113,6 +113,11 @@ try{
  $partners=$botAdmin->partners(req($s))->render();
  ck(str_contains($partners,'Mitra Bisnis')&&str_contains($partners,'pebisnis_digital_bot'),'platform registry renders Original');
  try{$botAdmin->settings(req($anon,'POST',[]));throw new RuntimeException('anonymous settings accepted');}catch(HttpExceptionInterface $e){ck($e->getStatusCode()===403,'anonymous commercial settings denied');}
+ ck($botAdmin->magicPage()->name()==='business.partner-magic','magic link landing available');
+ try{$botAdmin->magicManage(req($botOnly,'POST',[]),\App\Http\BotAdmin::ORIGINAL);throw new RuntimeException('bot admin issued magic');}catch(HttpExceptionInterface $e){ck($e->getStatusCode()===403,'only superadmin can issue magic');}
+ $badMagic=\App\Http\FastWeb::call(['action'=>'partner_magic','change'=>'redeem','token_hash'=>hash('sha256',random_bytes(32))]);
+ ck(($badMagic['error']??null)==='MAGIC_UNAVAILABLE','unknown magic link rejected');
+ echo "BP_PARTNER_MAGIC_PASS\n";
  echo "BP_ROLE_SPLIT_PASS\n";
  $transferLogin=$manual->admin(req($anon));
  ck($transferLogin->getStatusCode()===302&&str_ends_with($transferLogin->getTargetUrl(),'/admin')&&$anon->pull('bp_transfer_after_login')===true,'anonymous transfer GET redirects to login without disclosure');

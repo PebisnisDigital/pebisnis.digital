@@ -76,7 +76,15 @@ Deno.serve(async req=>{
   }
   // All registry operations use the existing private server bridge key.
   // Laravel authorizes the selected role and tenant before calling these actions.
-  const publicFields="id,kind,name,owner_name,admin_email,admin_enabled,bot_username,bot_id,price,banks,state,updated_at,created_at";
+  if(input.action==="partner_magic"){
+   if(!["issue","redeem","validate","revoke"].includes(input.change))return json(422,{error:"ACTION"});
+   if(input.change!=="redeem"&&!uuid.test(input.id??""))return json(422,{error:"ID"});
+   if(["issue","redeem"].includes(input.change)&&!hash.test(input.token_hash??""))return json(422,{error:"TOKEN"});
+   if(input.change==="validate"&&(integer(input.epoch)===null))return json(422,{error:"SESSION"});
+   const {data,error}=await db.rpc("bp_partner_magic_v3_action",{p_action:input.change,p_id:input.id??null,p_hash:input.token_hash??null,p_epoch:input.epoch??null});
+   return error||!data?.ok?json(403,{error:"MAGIC_UNAVAILABLE"}):json(200,data);
+  }
+  const publicFields="id,kind,name,owner_name,admin_email,admin_enabled,bot_username,bot_id,price,banks,state,updated_at,created_at,member_number";
   if(input.action==="business_list"){
    const {data,error}=await db.from("bp_business_registry_v3").select(publicFields).order("kind").order("created_at");
    return error?json(503,{error:"REGISTRY_READ"}):json(200,{ok:true,businesses:data??[]});
