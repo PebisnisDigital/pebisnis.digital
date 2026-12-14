@@ -6,6 +6,7 @@ use Illuminate\Support\Facades\Route;
 return Application::configure(basePath: dirname(__DIR__))
  ->withRouting(using: static function():void{
   if(getenv('BP_PILOT_APP')==='1'&&getenv('APP_ENV')==='business-pilot'){
+   Route::post('/partner/pilot/webhook/{business}',[\App\Http\PartnerPilot::class,'ingress'])->whereUuid('business')->middleware('throttle:120,1,partner-pilot-ingress');
    Route::post('/pilot/mock-webhook/{provider}',[\App\Http\PilotMockWebhook::class,'receive'])->whereIn('provider',['telegram','qris'])->middleware('throttle:30,1,mock-ingress');
    Route::get('/up',[\App\Http\PilotWeb::class,'health']);
    Route::post('/pilot/webhook/{bot}',[\App\Http\PilotWeb::class,'webhook'])->whereUuid('bot')->middleware('throttle:30,1');
@@ -34,6 +35,8 @@ return Application::configure(basePath: dirname(__DIR__))
     Route::post('/admin/logout',[\App\Http\BotAdmin::class,'logout']);
     Route::post('/admin/branding',[\App\Http\BotAdmin::class,'branding'])->middleware('throttle:10,1');
     Route::get('/admin/branding/logo',[\App\Http\BotAdmin::class,'logo'])->middleware('throttle:60,1');
+    Route::post('/admin/bot/pilot',[\App\Http\PartnerPilot::class,'manage'])->middleware('throttle:4,1')->block(40,10);
+    Route::post('/admin/bot/pilot/reply',[\App\Http\PartnerPilot::class,'reply'])->middleware('throttle:6,1')->block(40,10);
     Route::post('/admin/bot',[\App\Http\BotAdmin::class,'ownBot'])->middleware('throttle:8,1');
     Route::post('/admin/broadcast',[\App\Http\BotAdmin::class,'broadcast'])->middleware('throttle:6,1')->block(30,10);
     Route::post('/admin/qris/cek',[\App\Http\BotAdmin::class,'qrisCheck'])->middleware('throttle:5,1');

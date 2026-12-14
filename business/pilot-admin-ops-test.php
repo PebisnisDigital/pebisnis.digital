@@ -130,6 +130,10 @@ try{
  $materialReq=req($botOnly);$materialReq->query->set('menu','content');$materialReq->query->set('episode','1');
  ck(str_contains($botAdmin->page($materialReq)->render(),'Preview internal'),'shared catalog preview renders');
  try{$botAdmin->landingPreview(req($anon));throw new RuntimeException('anonymous landing preview accepted');}catch(HttpExceptionInterface $e){ck($e->getStatusCode()===403,'anonymous preview denied');}
+ $pilotDenied=\App\Http\PartnerPilot::status(\App\Http\BotAdmin::ORIGINAL);
+ ck(($pilotDenied['ok']??false)===false,'Original excluded from partner pilot');
+ try{(new \App\Http\PartnerPilot())->manage(req($botOnly,'POST',[]));throw new RuntimeException('Original pilot accepted');}catch(HttpExceptionInterface $e){ck($e->getStatusCode()===403,'Original cannot activate pilot webhook');}
+ echo "BP_PARTNER_PILOT_FENCE_PASS\n";
  echo "BP_WHITE_LABEL_LANDING_CONTENT_PASS\n";
  echo "BP_BROADCAST_PAYMENT_PASS\n";
  echo "BP_MITRA_CS_DASHBOARD_PASS\n";
