@@ -31,7 +31,10 @@ try{
    $resp=$gw->page(req($s,'GET',['menu'=>$menu]));$markup=$resp->getContent();
    ck($resp->getStatusCode()===200&&str_contains($markup,'Dashboard Superadmin')&&str_contains($markup,'superadmin-clean.css')&&str_contains($markup,'clean-brand')&&!str_contains($markup,'action="https://pebisnis-v3-web-staging.up.railway.app/admin'),'one admin module '.$menu);
   }
-  ck(str_contains($gw->page(req($s,'GET',['menu'=>'cs']))->getContent(),'Pesan bot Original belum masuk'),'clean CS status remains explicit');
+  $csHtml=$gw->page(req($s,'GET',['menu'=>'cs']))->getContent();
+  ck(str_contains($csHtml,'Pesan bot Original belum masuk'),'clean CS status remains explicit');
+  ck(str_contains($csHtml,'data-cs-layout="telegram"')&&str_contains($csHtml,'/cs-clean.css')&&str_contains($csHtml,'tg-thread-list')&&str_contains($csHtml,'tg-conversation'),'telegram CS layout rendered through unified admin');
+  ck(str_contains($csHtml,'/admin/modul/cs/template')&&!str_contains($csHtml,'action="/admin/cs/'),'telegram CS forms stay on unified origin');
   $resp=$gw->page(req($s),'analytics');ck($resp->getStatusCode()===200,'one admin analytics');
   $resp=$gw->page(req($s),'bank-materi');ck($resp->getStatusCode()===200,'one admin content module');
   $resp=$gw->page(req($s,'POST',['_token'=>$s->token()]),'mitra');ck($resp->getStatusCode()===303,'one admin form validation and redirect');
