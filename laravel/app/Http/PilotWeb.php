@@ -50,10 +50,20 @@ final class PilotWeb{
   return view('business.pilot-legacy-members',['status'=>$registry->status(),'ready'=>true,'searched'=>true,'lookup'=>$registry->previewMember($d['legacy_uid'])]);
  }
  public function migrationStage(Request $r){
-  $this->migrationGuard($r);$d=$r->validate(['members_csv'=>'required|file|max:11719','expected'=>'required|integer|min:1|max:10000','confirm'=>'accepted']);
+  $this->migrationGuard($r);
+  $v=\Illuminate\Support\Facades\Validator::make($r->all(),['members_csv'=>'required|file|max:11719','expected'=>'required|integer|min:1|max:10000','confirm'=>'accepted']);
+  if($v->fails()){
+   \Illuminate\Support\Facades\Log::warning('BP_LEGACY_IMPORT_REJECTED',['reason'=>'FORM_VALIDATION','fields'=>array_keys($v->failed())]);
+   return redirect('/admin/migrasi-member')->with('legacy_import_result','Form belum valid. Pilih CSV, isi jumlah member, dan centang konfirmasi.')->withErrors($v);
+  }
+  $d=$v->validated();
   try{$snapshot=\App\Support\Business\LegacyMemberSnapshot::parse($r->file('members_csv')->getRealPath(),(int)$d['expected']);$s=$this->migrationRegistry()->stage($snapshot);P::audit('LEGACY_MEMBER_STAGED',['digest'=>$s['digest'],'counts'=>$s['counts']]);}
-  catch(\InvalidArgumentException $e){return redirect('/admin/migrasi-member')->withErrors(['members_csv'=>$e->getMessage()]);}
-  return redirect('/admin/migrasi-member');
+  catch(\InvalidArgumentException $e){
+   \Illuminate\Support\Facades\Log::warning('BP_LEGACY_IMPORT_REJECTED',['reason'=>$e->getMessage()]);
+   return redirect('/admin/migrasi-member')->with('legacy_import_result',$e->getMessage())->withErrors(['members_csv'=>$e->getMessage()]);
+  }
+  \Illuminate\Support\Facades\Log::info('BP_LEGACY_IMPORT_STAGED',['state'=>$s['state'],'counts'=>$s['counts']]);
+  return redirect('/admin/migrasi-member')->with('legacy_import_result','CSV berhasil tersimpan dalam registry '.$s['state'].'. Periksa ringkasan sebelum konfirmasi.');
  }
  public function migrationDecision(Request $r){
   $this->migrationGuard($r);$d=$r->validate(['digest'=>'required|regex:/^[a-f0-9]{64}$/D','decision'=>'required|in:confirm,rollback','confirm'=>'accepted']);

@@ -14,11 +14,11 @@ $rows[5]['orders']=[$order(1001),$order(1002)];$rows[6]['orders']=[$order(1003),
 $rows[5]['claims']=[['id'=>uuid(2001),'episode'=>1,'status'=>'DELIVERED','delivered_at'=>'2026-12-13T00:00:00Z'],['id'=>uuid(2002),'episode'=>3,'status'=>'DELIVERED','delivered_at'=>'2026-12-13T00:00:00Z']];
 $rows[8]['marketing_subscribed']=true;$rows[9]['marketing_subscribed']=true;$rows[9]['marketing_opted_out_at']='2026-12-13T00:00:00Z';
 try{
- $fp=fopen($file,'wb');fputcsv($fp,S::HEAD,',','"','');foreach($rows as $r){foreach(['orders','claims'] as $k)$r[$k]=json_encode($r[$k],JSON_THROW_ON_ERROR);$r['marketing_subscribed']=$r['marketing_subscribed']===true?'true':'';fputcsv($fp,array_map(fn($k)=>$r[$k],S::HEAD),',','"','');}fclose($fp);
+ $fp=fopen($file,'wb');fputcsv($fp,S::HEAD,',','"','');foreach($rows as $r){foreach(['orders','claims'] as $k)$r[$k]=json_encode($r[$k],JSON_THROW_ON_ERROR);$r['marketing_subscribed']=$r['marketing_subscribed']===true?'TRUE':'null';if($r['marketing_opted_out_at']===null)$r['marketing_opted_out_at']='NULL';fputcsv($fp,array_map(fn($k)=>$r[$k],S::HEAD),',','"','');}fclose($fp);
  $s=S::parse($file,580);ck($s['counts']['members']===580&&$s['counts']['blocked']===5,'580 unique members and blocked state');
  ck($s['counts']['paid_candidates']===2&&$s['counts']['paid_amount']===400000&&$s['counts']['test_paid_orders']===1,'paid candidates separated from test');
  ck($s['members']['100006']['claimed_episodes']===[1,3]&&$s['members']['100006']['last_contiguous_claim']===1,'preserve gaps');
- ck($s['counts']['marketing_explicit']===1&&$s['counts']['opted_out']===1&&$s['members']['100009']['daily_consent']===false,'no inferred daily consent');
+ ck($s['counts']['marketing_explicit']===1&&$s['counts']['opted_out']===1&&$s['members']['100009']['daily_consent']===false,'CSV null preference and uppercase boolean preserve no inferred daily consent');
  deny(fn()=>S::parse($file,579),'count mismatch rejected');
  deny(fn()=>S::reconcile([$rows[0],$rows[0]]),'duplicate member rejected');
  $bad=$rows[0];$bad['workspace_id']=uuid(999);deny(fn()=>S::reconcile([$bad]),'foreign workspace rejected');

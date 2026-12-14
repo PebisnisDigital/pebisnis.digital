@@ -8,18 +8,18 @@ final class LegacyMemberSnapshot{
  private static function need(bool $ok,string $message):void{if(!$ok)throw new \InvalidArgumentException($message);}
  private static function uuid(mixed $v):bool{return is_string($v)&&preg_match('/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/D',$v)===1;}
  private static function date(mixed $v):bool{return is_string($v)&&preg_match('/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}/D',$v)===1&&strtotime($v)!==false;}
- private static function bool(mixed $v):?bool{return match($v){'true','t','1',true=>true,'false','f','0',false=>false,'',null=>null,default=>throw new \InvalidArgumentException('Boolean CSV tidak sah.')};}
+ private static function bool(mixed $v):?bool{return match($v){'true','t','1',true=>true,'false','f','0',false=>false,'','null','NULL',null=>null,default=>throw new \InvalidArgumentException('Boolean CSV tidak sah.')};}
  public static function parse(string $path,int $expected):array{
   self::need($expected>0&&$expected<=10000&&is_file($path)&&filesize($path)<=12000000,'File atau jumlah member tidak valid (maksimal 12 MB).');
   $fp=fopen($path,'rb');self::need($fp!==false,'CSV tidak dapat dibaca.');$rows=[];
   try{
-   $h=fgetcsv($fp,0,',','"','');if(is_array($h)&&isset($h[0]))$h[0]=preg_replace('/^\xEF\xBB\xBF/','',$h[0]);
+   $h=fgetcsv($fp,0,',','"','');if(is_array($h)&&isset($h[0]))$h[0]=preg_replace('/^\xEF\xBB\xBF/','',$h[0]);if(is_array($h))$h=array_map(fn($v)=>trim((string)$v),$h);
    self::need(is_array($h)&&count($h)===count(self::HEAD)&&count(array_unique($h))===count(self::HEAD)&&!array_diff(self::HEAD,$h),'Header CSV tidak sesuai SQL ekspor member.');
    while(($r=fgetcsv($fp,0,',','"',''))!==false){
     if($r===[null]||$r===[''])continue;
     self::need(count($r)===count($h)&&count($rows)<=$expected,'Format atau jumlah baris tidak cocok.');
-    $x=array_combine($h,$r);$x['marketing_subscribed']=self::bool($x['marketing_subscribed']);$x['marketing_opted_out_at']=$x['marketing_opted_out_at']===''?null:$x['marketing_opted_out_at'];
-    foreach(['orders','claims'] as $key){try{$x[$key]=json_decode($x[$key],true,24,JSON_THROW_ON_ERROR);}catch(\Throwable){throw new \InvalidArgumentException('JSON riwayat tidak valid.');}}
+    $x=array_combine($h,$r);$x['marketing_subscribed']=self::bool(strtolower(trim((string)$x['marketing_subscribed'])));$x['marketing_opted_out_at']=in_array($x['marketing_opted_out_at'],['','null','NULL',null],true)?null:$x['marketing_opted_out_at'];
+    foreach(['orders','claims'] as $key){try{$x[$key]=json_decode($x[$key],true,24,JSON_THROW_ON_ERROR);if(is_string($x[$key]))$x[$key]=json_decode($x[$key],true,24,JSON_THROW_ON_ERROR);}catch(\Throwable){throw new \InvalidArgumentException('JSON riwayat '.$key.' tidak valid pada baris '.(count($rows)+2).'.');}}
     $rows[]=$x;
    }
   }finally{fclose($fp);}
