@@ -85,7 +85,7 @@ try{
  $v=$do('stop');$count=count($v['s']['events']);$v=$do('reply',['slot'=>0,'text'=>'Tidak boleh terkirim']);ck($v['s']['stop']&&count($v['s']['events'])===$count,'emergency prevents send');
  $fast=new \App\Http\FastWeb();
  $loginRequest=req($anon);$loginRequest->query->set('uji','1');$loginRedirect=$fast->checkout($loginRequest);
- ck($loginRedirect->getStatusCode()===302&&str_ends_with($loginRedirect->getTargetUrl(),'/admin')&&$anon->pull('bp_checkout_after_login')===true,'anonymous sandbox GET redirects to admin login');
+ ck($loginRedirect->getStatusCode()===302&&str_ends_with($loginRedirect->getTargetUrl(),'/superadmin')&&$anon->pull('bp_checkout_after_login')===true,'anonymous sandbox GET redirects to admin login');
 
  if(\App\Http\ManualWeb::enabled()){
   ck($fast->checkout(req($anon))->getStatusCode()===302,'QRIS checkout redirected to transfer');
@@ -98,7 +98,22 @@ try{
  ck(($invalidChange['error']??null)==='ORDER_NOT_FOUND','unknown order deletion denied');
  echo "BP_ADMIN_ORDER_GUARD_PASS\n";
  $manualPage=$manual->page(req($anon))->render();
- ck(str_contains($manualPage,'1481034260')&&str_contains($manualPage,'1770018657723'),'both transfer destinations render');
+ $quote=\App\Http\FastWeb::call(['action'=>'public_quote']);
+ ck(($quote['ok']??false)===true&&!empty($quote['banks']),'current Original quote available');
+ foreach($quote['banks'] as $bank=>$dest)ck(str_contains($manualPage,$dest['account']),'configured transfer destination renders');
+ $botAdmin=new \App\Http\BotAdmin();
+ ck($botAdmin->page(req($anon))->name()==='business.bot-admin-login','anonymous bot admin login shell');
+ $botOnly=new Store('bot-role-test',new ArraySessionHandler(60));$botOnly->start();
+ $botOnly->put('bp_original_bot_admin',hash_hmac('sha256','bot-admin:'.$a->email,$a->password_hash));
+ ck(\App\Http\BotAdmin::originalSignedIn(req($botOnly))&&!\App\Http\PilotWeb::isSignedIn(req($botOnly)),'Original admin role is separate from platform role');
+ $botPage=$botAdmin->page(req($botOnly))->render();
+ ck(str_contains($botPage,'Admin Bot')&&str_contains($botPage,'Harga Produk')&&!str_contains($botPage,'Mitra Bisnis'),'bot admin dashboard uses own navigation');
+ try{$botAdmin->partners(req($botOnly));throw new RuntimeException('bot admin opened platform partners');}catch(HttpExceptionInterface $e){ck($e->getStatusCode()===403,'bot admin denied platform partners');}
+ try{$realCs->reply(req($botOnly,'POST',[]));throw new RuntimeException('bot admin opened platform CS');}catch(HttpExceptionInterface $e){ck($e->getStatusCode()===403,'bot admin denied central CS');}
+ $partners=$botAdmin->partners(req($s))->render();
+ ck(str_contains($partners,'Mitra Bisnis')&&str_contains($partners,'pebisnis_digital_bot'),'platform registry renders Original');
+ try{$botAdmin->settings(req($anon,'POST',[]));throw new RuntimeException('anonymous settings accepted');}catch(HttpExceptionInterface $e){ck($e->getStatusCode()===403,'anonymous commercial settings denied');}
+ echo "BP_ROLE_SPLIT_PASS\n";
  $transferLogin=$manual->admin(req($anon));
  ck($transferLogin->getStatusCode()===302&&str_ends_with($transferLogin->getTargetUrl(),'/admin')&&$anon->pull('bp_transfer_after_login')===true,'anonymous transfer GET redirects to login without disclosure');
  try{$manual->proof(req($anon),'00000000-0000-0000-0000-000000000000');throw new RuntimeException('anonymous proof accepted');}catch(HttpExceptionInterface $e){ck($e->getStatusCode()===403,'anonymous proof denied');}

@@ -33,7 +33,8 @@ final class BotAdmin{
   $original=$b['id']===self::ORIGINAL&&$b['kind']==='ORIGINAL';
   if($original&&$tab==='transaksi')return redirect('/admin/transfer');
   $live=$original&&in_array($tab,['dashboard','member'],true)?self::call(['action'=>'admin_snapshot','page'=>$tab==='member'?max(1,min(1000,(int)$r->query('page',1))):0]):[];
-  return view('business.bot-admin',['business'=>$b,'tab'=>$tab,'original'=>$original,'live'=>$live,'super'=>PilotWeb::isSignedIn($r)]);
+  $historical=$original&&$tab==='dashboard'?self::call(['action'=>'original_sales']):[];
+  return view('business.bot-admin',['business'=>$b,'tab'=>$tab,'original'=>$original,'live'=>$live,'historical'=>$historical,'super'=>PilotWeb::isSignedIn($r)]);
  }
  public function login(Request $r){
   PilotApp::guard();$d=$r->validate(['email'=>'required|email|max:190','password'=>'required|string|max:72']);
@@ -49,7 +50,7 @@ final class BotAdmin{
    abort_unless(is_array($b)&&($b['kind']??null)==='PARTNER'&&($b['admin_enabled']??false)===true&&is_string($h)&&password_verify($pw,$h),403,'Email atau password tidak sesuai.');
    $r->session()->regenerate();$r->session()->put(['bp_partner_id'=>$b['id'],'bp_partner_sig'=>hash_hmac('sha256',$b['id'].':'.$b['admin_email'],$h)]);
   }
-  RateLimiter::clear($rate);return redirect('/admin');
+  RateLimiter::clear($rate);$transfer=$r->session()->pull('bp_transfer_after_login',false)===true;return redirect($transfer&&self::originalSignedIn($r)?'/admin/transfer':'/admin');
  }
  public function logout(Request $r){$r->session()->invalidate();$r->session()->regenerateToken();return redirect('/admin');}
  public function settings(Request $r){
@@ -79,6 +80,14 @@ final class BotAdmin{
   $id=(string)Str::uuid();
   $x=self::call(['action'=>'business_create','id'=>$id,'name'=>trim($d['name']),'owner_name'=>trim($d['owner_name']),'admin_email'=>strtolower(trim($d['admin_email'])),'password_hash'=>password_hash($d['partner_password'],PASSWORD_BCRYPT),'bot_username'=>strtolower($bot['username']),'bot_id'=>(string)$bot['id'],'bot_token_enc'=>Crypt::encryptString(json_encode(['id'=>$id,'token'=>$d['bot_token']],JSON_THROW_ON_ERROR))]);
   return redirect('/superadmin/mitra')->with('notice',($x['ok']??false)?'Mitra dan identitas bot terdaftar. Admin bisa login. Pengiriman dan penjualan tetap DRAFT.':'Mitra tidak tersimpan. Periksa email atau bot yang sudah terdaftar.');
+ }
+ public function changeBot(Request $r,string $id){
+  self::super($r);abort_if($id===self::ORIGINAL,403);
+  $d=$r->validate(['expected_at'=>'required|date','bot_token'=>'required|string|regex:/^[1-9][0-9]{5,15}:[A-Za-z0-9_-]{25,100}$/D','confirm'=>'accepted']);
+  try{$res=Http::withOptions(['allow_redirects'=>false,'verify'=>true])->connectTimeout(5)->timeout(10)->get('https://api.telegram.org/bot'.$d['bot_token'].'/getMe');$identity=$res->json('result');}catch(\Throwable){$identity=null;}
+  if(!is_array($identity)||($identity['is_bot']??false)!==true||!is_string($identity['username']??null)||strtolower($identity['username'])==='pebisnis_digital_bot'||(string)($identity['id']??'')==='9215947496'||!str_starts_with($d['bot_token'],(string)$identity['id'].':'))return redirect('/superadmin/mitra')->with('notice','Token bot tidak valid atau bot Original dilindungi.');
+  $res=self::call(['action'=>'business_bot','id'=>$id,'expected_at'=>$d['expected_at'],'bot_username'=>strtolower($identity['username']),'bot_id'=>(string)$identity['id'],'bot_token_enc'=>Crypt::encryptString(json_encode(['id'=>$id,'token'=>$d['bot_token']],JSON_THROW_ON_ERROR))]);
+  return redirect('/superadmin/mitra')->with('notice',($res['ok']??false)?'Identitas bot DRAFT diperbarui. Webhook tetap tidak diubah.':'Perubahan ditolak. Bot mungkin telah digunakan atau data berubah.');
  }
  public function owner(Request $r,string $id){
   self::super($r);abort_if($id===self::ORIGINAL,403);

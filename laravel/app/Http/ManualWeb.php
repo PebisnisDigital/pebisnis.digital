@@ -24,9 +24,9 @@ final class ManualWeb{
   $c=$this->code($r);$id=$r->session()->get('bp_fast_order_id');
   if(!$id){return redirect('/daftar')->with('notice','Pesanan sebelumnya perlu diperiksa. Jangan transfer ulang.');}
   $result=FastWeb::call(['action'=>'manual_create','id'=>$id,'access_hash'=>hash('sha256',$c),'proof_hash'=>hash('sha256',$this->proofCode($c)),'name'=>$d['name'],'bank'=>$d['bank'],'expected_price'=>$d['expected_price']??100000,'expected_at'=>$d['expected_at']??null]);
-  return redirect('/daftar')->with('notice',($result['ok']??false)?'Pendaftaran berhasil. Ikuti instruksi transfer.':'Pesanan belum terkonfirmasi. Jangan transfer sebelum nomor pesanan muncul.');
+  return redirect('/daftar')->with('notice',($result['ok']??false)?'Pendaftaran berhasil. Ikuti instruksi transfer.':(($result['error']??'')==='QUOTE_CHANGED'?'Harga atau rekening telah berubah. Periksa informasi baru dan daftar ulang.':'Pesanan belum terkonfirmasi. Jangan transfer sebelum nomor pesanan muncul.'));
  }
- public function admin(Request $r){PilotApp::guard();if(!BotAdmin::originalSignedIn($r)){$r->session()->put('bp_transfer_after_login',true);$r->session()->forget('bp_checkout_after_login');return redirect('/admin');}$this->auth($r);$result=FastWeb::call(['action'=>'manual_list']);return view('business.manual-admin',['orders'=>$result['orders']??[],'available'=>($result['ok']??false)===true,'original'=>true,'super'=>PilotWeb::isSignedIn($r)]);}
+ public function admin(Request $r){PilotApp::guard();if(!BotAdmin::originalSignedIn($r)){$r->session()->put('bp_transfer_after_login',true);$r->session()->forget('bp_checkout_after_login');return redirect('/admin');}$this->auth($r);$result=FastWeb::call(['action'=>'manual_list']);$historical=FastWeb::call(['action'=>'original_sales']);return view('business.manual-admin',['orders'=>$result['orders']??[],'available'=>($result['ok']??false)===true,'historical'=>$historical,'original'=>true,'super'=>PilotWeb::isSignedIn($r)]);}
  public function change(Request $r,string $id){
   $this->auth($r);
   $d=$r->validate(['change'=>'required|in:EDIT,HOLD,DELETE_TEST','expected_at'=>'required|date','name'=>'nullable|string|min:2|max:100','bank'=>'nullable|in:BCA,MANDIRI','confirm'=>'accepted']);

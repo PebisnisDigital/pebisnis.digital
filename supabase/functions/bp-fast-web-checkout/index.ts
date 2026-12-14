@@ -95,7 +95,7 @@ Deno.serve(async req=>{
    return json(200,{ok:true,business:{...safe,qris_configured:!!qris_enc},...(input.action==="business_auth"?{password_hash}:{})});
   }
   if(input.action==="business_create"){
-   if(!uuid.test(input.id??"")||input.id===ORIGINAL||typeof input.name!=="string"||input.name.trim().length<2||input.name.length>100||typeof input.owner_name!=="string"||input.owner_name.trim().length<2||input.owner_name.length>100||typeof input.admin_email!=="string"||input.admin_email.length>190||!input.admin_email.includes("@")||typeof input.password_hash!=="string"||!/^\$2[aby]\$[0-9]{2}\$[./A-Za-z0-9]{53}$/.test(input.password_hash)||typeof input.bot_username!=="string"||!/^[a-z][a-z0-9_]{4,31}bot$/i.test(input.bot_username)||input.bot_username.toLowerCase()==="pebisnis_digital_bot"||typeof input.bot_id!=="string"||!/^[1-9][0-9]{5,15}$/.test(input.bot_id)||input.bot_id==="9215947496"||typeof input.bot_token_enc!=="string"||input.bot_token_enc.length<40||input.bot_token_enc.length>4000)return json(422,{error:"BUSINESS_INPUT"});
+   if(!uuid.test(input.id??"")||input.id===ORIGINAL||typeof input.name!=="string"||input.name.trim().length<2||input.name.length>100||typeof input.owner_name!=="string"||input.owner_name.trim().length<2||input.owner_name.length>100||typeof input.admin_email!=="string"||input.admin_email.length>190||!input.admin_email.includes("@")||typeof input.password_hash!=="string"||!/^\$2[aby]\$[0-9]{2}\$[./A-Za-z0-9]{53}$/.test(input.password_hash)||typeof input.bot_username!=="string"||!/^[a-z][a-z0-9_]{1,28}bot$/i.test(input.bot_username)||input.bot_username.toLowerCase()==="pebisnis_digital_bot"||typeof input.bot_id!=="string"||!/^[1-9][0-9]{5,15}$/.test(input.bot_id)||input.bot_id==="9215947496"||typeof input.bot_token_enc!=="string"||input.bot_token_enc.length<40||input.bot_token_enc.length>4000)return json(422,{error:"BUSINESS_INPUT"});
    const {error}=await db.from("bp_business_registry_v3").insert({id:input.id,kind:"PARTNER",name:input.name.trim(),owner_name:input.owner_name.trim(),admin_email:input.admin_email.toLowerCase().trim(),password_hash:input.password_hash,bot_username:input.bot_username.toLowerCase(),bot_id:input.bot_id,bot_token_enc:input.bot_token_enc,state:"DRAFT"});
    return error?json(409,{error:"BUSINESS_CONFLICT"}):json(200,{ok:true});
   }
@@ -105,6 +105,15 @@ Deno.serve(async req=>{
    if(input.password_hash){if(typeof input.password_hash!=="string"||!/^\$2[aby]\$[0-9]{2}\$[./A-Za-z0-9]{53}$/.test(input.password_hash))return json(422,{error:"PASSWORD_HASH"});change.password_hash=input.password_hash;}
    const {data,error}=await db.from("bp_business_registry_v3").update(change).eq("id",input.id).eq("kind","PARTNER").eq("state","DRAFT").eq("updated_at",input.expected_at).select("id").maybeSingle();
    return error||!data?json(409,{error:"OWNER_CONFLICT"}):json(200,{ok:true});
+  }
+  if(input.action==="business_bot"){
+   if(!uuid.test(input.id??"")||input.id===ORIGINAL||typeof input.expected_at!=="string"||typeof input.bot_username!=="string"||!/^[a-z][a-z0-9_]{1,28}bot$/i.test(input.bot_username)||input.bot_username.toLowerCase()==="pebisnis_digital_bot"||typeof input.bot_id!=="string"||!/^[1-9][0-9]{5,15}$/.test(input.bot_id)||input.bot_id==="9215947496"||typeof input.bot_token_enc!=="string"||input.bot_token_enc.length<40||input.bot_token_enc.length>4000)return json(422,{error:"BOT_INPUT"});
+   const {data,error}=await db.from("bp_business_registry_v3").update({bot_username:input.bot_username.toLowerCase(),bot_id:input.bot_id,bot_token_enc:input.bot_token_enc,updated_at:new Date().toISOString()}).eq("id",input.id).eq("kind","PARTNER").eq("state","DRAFT").eq("updated_at",input.expected_at).select("id").maybeSingle();
+   return error||!data?json(409,{error:"BOT_CONFLICT"}):json(200,{ok:true});
+  }
+  if(input.action==="original_sales"){
+   const {data,error}=await db.rpc("bp_original_sales_v3");
+   return error||!data?.ok?json(503,{error:"SALES_READ"}):json(200,data);
   }
   if(input.action==="business_settings"){
    if(!uuid.test(input.id??"")||typeof input.expected_at!=="string"||!Number.isFinite(Date.parse(input.expected_at)))return json(422,{error:"SETTINGS_INPUT"});
