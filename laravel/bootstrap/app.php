@@ -10,7 +10,7 @@ return Application::configure(basePath: dirname(__DIR__))
    Route::get('/up',[\App\Http\PilotWeb::class,'health']);
    Route::post('/pilot/webhook/{bot}',[\App\Http\PilotWeb::class,'webhook'])->whereUuid('bot')->middleware('throttle:30,1');
    Route::middleware('web')->group(function(){
-    Route::get('/',fn()=>redirect('/admin'));
+    Route::get('/',[\App\Http\ReleaseLanding::class,'page'])->name('bp.pilot.release');
     Route::get('/admin',[\App\Http\PilotWeb::class,'page']);
     Route::post('/activate',[\App\Http\PilotWeb::class,'activate'])->middleware('throttle:5,1');
     Route::post('/login',[\App\Http\PilotWeb::class,'login'])->middleware('throttle:5,1');

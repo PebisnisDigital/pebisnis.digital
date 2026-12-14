@@ -8,6 +8,7 @@ final class FinalCutoverReadiness{
   $classified=$total!==null&&$resp!==null&&$claim!==null&&$unknown!==null&&$resp+$claim+$unknown===$total;
   $dead=$n('jobs_dead');$types=$e['dead_by_type']??[];$deadClassified=$dead!==null&&is_array($types)&&array_sum($types)===$dead;
   $paid=$n('paid_orders');$sent=$n('access_sent_orders');$links=$n('valid_link_orders');$proof=$n('approved_proof_orders');
+  $adminDecision=LegacyAdminEntitlement::evaluate($e,$clearance,OperationalClearance::env('BP_LEGACY_ADMIN_ENTITLEMENT_DECISION'));
   $checks=[
    'SOURCE_FINGERPRINT_MATCH'=>($cutover['source_match']??false)===true,
    'SOURCE_AUDIT_FRESH'=>($cutover['fresh_at_check']??false)===true,
@@ -37,6 +38,7 @@ final class FinalCutoverReadiness{
    'WEBHOOK_CUTOVER_APPROVED'=>false,
    'LIVE_TRANSPORT_LOCKED'=>CutoverRehearsal::liveLocked(),
   ];
-  return ['operational_clearance'=>$clearance,'observed_at'=>$cutover['observed_at']??null,'checks'=>$checks,'blockers'=>array_keys(array_filter($checks,fn($x)=>!$x)),'cutover'=>'LOCKED','updates'=>['total'=>$total,'response_evidence'=>$resp,'claim_only'=>$claim,'no_evidence'=>$unknown,'classification_complete'=>$classified],'deletions'=>['pending'=>$n('pending_delete'),'due'=>$n('pending_delete_due'),'missing_claim'=>$n('pending_delete_missing_claim'),'earliest'=>$e['pending_delete_earliest']??null,'latest'=>$e['pending_delete_latest']??null,'historical_succeeded'=>$n('delete_jobs_succeeded')],'dead'=>['total'=>$dead,'classified'=>$deadClassified,'replay_allowed'=>false,'original_rows_changed'=>false],'paid'=>['buyers'=>$n('paid_buyers'),'orders'=>$paid,'access_sent'=>$sent,'valid_links'=>$links,'approved_proofs'=>$proof,'v3_access_granted'=>false],'consent'=>['marketing_explicit'=>$n('marketing_explicit'),'opted_out'=>$n('marketing_opted_out'),'no_preference'=>$n('no_preference'),'daily_consent_fields'=>$n('daily_consent_column'),'daily_send_eligible'=>0],'remote_backup'=>$remote,'send_live'=>false,'payment_live'=>false];
+  if($adminDecision['accepted']){unset($checks['PAYMENT_EVIDENCE_COMPLETE']);$checks['LEGACY_ADMIN_PAYMENT_DISPOSITION_ACCEPTED']=true;}
+  return ['legacy_admin_decision'=>$adminDecision,'operational_clearance'=>$clearance,'observed_at'=>$cutover['observed_at']??null,'checks'=>$checks,'blockers'=>array_keys(array_filter($checks,fn($x)=>!$x)),'cutover'=>'LOCKED','updates'=>['total'=>$total,'response_evidence'=>$resp,'claim_only'=>$claim,'no_evidence'=>$unknown,'classification_complete'=>$classified],'deletions'=>['pending'=>$n('pending_delete'),'due'=>$n('pending_delete_due'),'missing_claim'=>$n('pending_delete_missing_claim'),'earliest'=>$e['pending_delete_earliest']??null,'latest'=>$e['pending_delete_latest']??null,'historical_succeeded'=>$n('delete_jobs_succeeded')],'dead'=>['total'=>$dead,'classified'=>$deadClassified,'replay_allowed'=>false,'original_rows_changed'=>false],'paid'=>['buyers'=>$n('paid_buyers'),'orders'=>$paid,'access_sent'=>$sent,'valid_links'=>$links,'approved_proofs'=>$proof,'v3_access_granted'=>false],'consent'=>['marketing_explicit'=>$n('marketing_explicit'),'opted_out'=>$n('marketing_opted_out'),'no_preference'=>$n('no_preference'),'daily_consent_fields'=>$n('daily_consent_column'),'daily_send_eligible'=>0],'remote_backup'=>$remote,'send_live'=>false,'payment_live'=>false];
  }
 }

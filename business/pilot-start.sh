@@ -22,6 +22,7 @@ su -s /bin/sh www-data -c 'php /opt/pebisnis-business/pilot-migration-control-au
 php /opt/pebisnis-business/pilot-cutover-selftest.php
 su -s /bin/sh www-data -c 'php /opt/pebisnis-business/pilot-cutover-audit.php'
 php /opt/pebisnis-business/pilot-final-readiness-selftest.php
+su -s /bin/sh www-data -c 'php /opt/pebisnis-business/release-railway-check.php'
 su -s /bin/sh www-data -c 'php /opt/pebisnis-business/pilot-final-readiness-audit.php'
 php /opt/pebisnis-business/pilot-blocker-selftest.php
 su -s /bin/sh www-data -c 'php /opt/pebisnis-business/pilot-blocker-audit.php'
