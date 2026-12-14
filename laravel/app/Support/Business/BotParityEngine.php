@@ -33,6 +33,10 @@ final class BotParityEngine{
    $this->db->exec('COMMIT');return $r;
   }catch(\Throwable $x){$this->db->exec('ROLLBACK');throw $x;}finally{$this->outer=false;}
  }
+ public function recordBotOutcome(int $uid,string $result):void{$id=self::uid($uid);$this->tx(function(array &$s)use($id,$result){
+  if($s['stop']||!isset($s['members'][$id])||!preg_match('/^[A-Z0-9_]{1,64}$/D',$result))return;
+  $s['inbox'][$id]??=['state'=>'OPEN','messages'=>[]];if(count($s['inbox'][$id]['messages'])<80)$s['inbox'][$id]['messages'][]=['side'=>'BOT','text'=>$result,'at'=>$s['clock']];
+ });}
  public function checkpoint():array{return $this->tx(function(array &$s){
   if($s['stop'])return ['result'=>'EMERGENCY_HOLD'];
   $keys=['members','orders','deliveries','inbox','threads','clock','published','updates','operator_nonces'];$copy=[];foreach($keys as $k)$copy[$k]=$s[$k]??[];
@@ -171,7 +175,7 @@ final class BotParityEngine{
     return $action==='reply'?$this->emit($s,$id,'CS_REPLY',['text'=>$text]):['result'=>'INBOX_RECEIVED'];
    }
    if($action==='close'){$in['state']='RESOLVED';return ['result'=>'INBOX_RESOLVED'];}
-   if($action==='block'){$m['status']='BLOCKED';$m['daily']=false;$m['marketing']=false;return ['result'=>'MEMBER_BLOCKED'];}
+   if($action==='block'){$m['status']='BLOCKED';$m['daily']=false;$m['marketing']=false;foreach($s['links'] as $h=>$l)if($l['uid']===$id)unset($s['links'][$h]);return ['result'=>'MEMBER_BLOCKED'];}
    if($action==='unblock'){$m['status']='PENDING';$m['membership']=false;return ['result'=>'MEMBER_PENDING_RECHECK'];}
    return ['result'=>'INVALID_ACTION'];
   });

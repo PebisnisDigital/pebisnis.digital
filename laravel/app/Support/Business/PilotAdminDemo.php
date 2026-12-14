@@ -17,9 +17,9 @@ final class PilotAdminDemo{
   $lock=fopen($p.'/admin.lock','c');if(!$lock)throw new \RuntimeException('DEMO_LOCK');chmod($p.'/admin.lock',0600);
   try{if(!flock($lock,LOCK_EX))throw new \RuntimeException('DEMO_LOCK');
    $e=new BotParityEngine($p.'/fixture.sqlite',$catalog,hash('sha256','synthetic-admin-'.$key));$s=$e->state();
-   if(!$s['members']){
+   if(!$s['members']){$e->runtimeAction(bin2hex(random_bytes(16)),'seed',function(BotParityEngine $e){
     $e->fixture(self::uid(0),'ACTIVE',2,[1,2],false,true);$e->fixture(self::uid(1),'ACTIVE',0,[],false,true);$e->fixture(self::uid(2),'ACTIVE',0,[],true);$e->fixture(self::uid(3),'BLOCKED');
-    $e->ingest(self::update(1,1,'BELI'));$e->ingest(self::update(2,1,'',['photo'=>[['file_id'=>'fixture-proof']]]));$e->operator('receive',self::uid(0),'Kak, bagaimana melanjutkan materi berikutnya?',str_repeat('1',32));$e->operator('receive',self::uid(1),'Sudah kirim bukti transfer demo, Kak.',str_repeat('2',32));
+    $e->ingest(self::update(1,1,'BELI'));$e->ingest(self::update(2,1,'',['photo'=>[['file_id'=>'fixture-proof']]]));$e->operator('receive',self::uid(0),'Kak, bagaimana melanjutkan materi berikutnya?',str_repeat('1',32));$e->operator('receive',self::uid(1),'Sudah kirim bukti transfer demo, Kak.',str_repeat('2',32));return ['result'=>'FIXTURE_INITIALIZED'];});
    }
    return $fn($e);
   }finally{unset($e);flock($lock,LOCK_UN);fclose($lock);}
@@ -34,6 +34,10 @@ final class PilotAdminDemo{
   $s=$e->state();if($s['stop'])return ['result'=>'EMERGENCY_HOLD'];if(count($s['events'])>1000||count($s['updates'])>1000||count($s['operator_nonces']??[])>1000)return ['result'=>'FIXTURE_LIMIT_RESET'];
   $action=$d['action'];$slot=(int)($d['slot']??0);$uid=self::uid($slot);$nonce=$d['nonce'];$n=hexdec(substr($nonce,0,12));$id=$d['order']??'';$o=$s['orders'][$id]??null;
   switch($action){
+   case 'bot_update':
+    $text=trim($d['text']??'');if($text==='')return ['result'=>'MESSAGE_HOLD'];
+    $in=$e->operator('receive',$uid,$text,$nonce);if($in['result']!=='INBOX_RECEIVED')return $in;
+    $r=$e->ingest(self::update($n,$slot,$text));$e->recordBotOutcome($uid,$r['result']);return $r;
    case 'receive':case 'reply':case 'close':case 'block':case 'unblock':return $e->operator($action,$uid,$d['text']??'',$nonce);
    case 'join':$e->membership($uid,true);return ['result'=>'MEMBERSHIP_CHECK_SIMULATED'];
    case 'optin':return $e->ingest(self::update($n,$slot,'SETUJU MATERI HARIAN'));
