@@ -1,0 +1,1 @@
+Fast Launch website checkout. Original bot, webhook, and buyer links unchanged. Dedicated website orders in Original Supabase, catalog in Railway MySQL. BP_FAST_WEB_PUBLIC is OFF until sandbox provider response and signed callback are verified; separate code recovery, no magic link. Existing CS external diagnostics are postponed, not a payment dependency.

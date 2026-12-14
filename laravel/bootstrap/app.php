@@ -24,7 +24,16 @@ return Application::configure(basePath: dirname(__DIR__))
     Route::post('/pilot/operasional/action',[\App\Http\PilotAdminOperations::class,'action'])->middleware('throttle:20,1,ops-action');
     Route::get('/admin/demo-member',[\App\Http\PilotMemberLibrary::class,'demo'])->middleware('throttle:30,1')->name('bp.pilot.demo');
     Route::post('/pilot/demo-member/run',[\App\Http\PilotMemberLibrary::class,'run'])->middleware('throttle:6,1')->name('bp.pilot.demo.run');
-    Route::get('/akses',[\App\Http\PilotMemberLibrary::class,'page'])->middleware('throttle:30,1')->name('bp.pilot.library');
+    Route::get('/admin/demo-library',[\App\Http\PilotMemberLibrary::class,'page'])->middleware('throttle:30,1')->name('bp.pilot.library');
+    Route::get('/checkout',[\App\Http\FastWeb::class,'checkout'])->middleware('throttle:30,1');
+    Route::post('/checkout/create',[\App\Http\FastWeb::class,'create'])->middleware('throttle:4,1')->block(40,10);
+    Route::post('/checkout/check',[\App\Http\FastWeb::class,'check'])->middleware('throttle:8,1')->block(40,10);
+    Route::get('/checkout/qr',[\App\Http\FastWeb::class,'qr'])->middleware('throttle:12,1');
+    Route::get('/akses',[\App\Http\FastWeb::class,'page'])->middleware('throttle:30,1')->name('bp.fast.library');
+    Route::post('/akses/masuk',[\App\Http\FastWeb::class,'recover'])->middleware('throttle:8,1')->block(30,10);
+    Route::get('/akses/data',[\App\Http\FastWeb::class,'data'])->middleware('throttle:20,1');
+    Route::get('/akses/image/{episode}',[\App\Http\FastWeb::class,'image'])->whereNumber('episode')->middleware('throttle:480,1');
+    Route::post('/akses/keluar',[\App\Http\FastWeb::class,'logout'])->middleware('throttle:10,1');
     Route::post('/pilot/library/redeem',[\App\Http\PilotMemberLibrary::class,'redeem'])->middleware('throttle:8,1,library-redeem');
     Route::get('/pilot/library/data',[\App\Http\PilotMemberLibrary::class,'data'])->middleware('throttle:20,1,library-data');
     Route::get('/pilot/library/image/{episode}',[\App\Http\PilotMemberLibrary::class,'image'])->whereNumber('episode')->middleware('throttle:480,1,library-media');
@@ -50,7 +59,7 @@ return Application::configure(basePath: dirname(__DIR__))
   $middleware->append(\App\Http\SecurityHeaders::class);
  })
  ->withExceptions(static function($exceptions):void{
-  $exceptions->dontFlash(['current_password','password','password_confirmation','token','bot_token','magic_token','setup_token','bank_account','qris_api_key','qris_webhook_secret','invoice_token','nonce','reference','body','media','proof','file','setup_code','bundle','members_csv','legacy_uid','text','recovery_passphrase','recovery_passphrase_confirmation','recovery_file']);
+  $exceptions->dontFlash(['current_password','password','password_confirmation','token','bot_token','magic_token','setup_token','bank_account','qris_api_key','qris_webhook_secret','invoice_token','nonce','reference','body','media','proof','file','setup_code','bundle','members_csv','legacy_uid','text','recovery_passphrase','recovery_passphrase_confirmation','recovery_file','access_code']);
   // Query exceptions can include bindings (member data and credentials); log only type.
   $exceptions->report(static function(\Illuminate\Database\QueryException $e){\Illuminate\Support\Facades\Log::warning('V3 database operation failed',['type'=>get_class($e)]);return false;});
   $exceptions->respond(static function($response){return \App\Http\SecurityHeaders::apply(request(),$response);});

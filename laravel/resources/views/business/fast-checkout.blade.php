@@ -1,0 +1,12 @@
+<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Checkout | Pebisnis Digital</title><link rel="stylesheet" href="/fast-web.css"></head><body><main class="fast-card"><a class="brand" href="/">PEBISNIS.DIGITAL</a><h1>365 materi. Satu kali beli.</h1><p>Bisnis digital, pemasaran, produk dan AI.</p>@if($test)<p class="flag">SANDBOX ADMIN · Jangan bayar dengan uang nyata</p>@endif @if(session('notice'))<p class="notice">{{ session('notice') }}</p>@endif
+@if($order)
+<div class="price">Rp{{ number_format($order['total']??$order['amount'],0,',','.') }}</div>
+@if($order['state']==='PENDING'&&strtotime($order['expires_at'])>time())<h2>Scan QRIS</h2><img class="qr" src="/checkout/qr" alt="Kode QRIS dari BuatQRIS"><p>Buka aplikasi bank atau dompet digital. Periksa nominal sebelum membayar.</p>@if(is_string($order['payment_url'])&&preg_match('~^https://app\.buatqris\.site/[^\s]+$~D',$order['payment_url']))<a class="secondary" href="{{ $order['payment_url'] }}" rel="noopener noreferrer">Buka halaman pembayaran</a>@endif
+@elseif($order['state']==='PAID')<h2>{{ $test?'Pembayaran sandbox terverifikasi':'Pembayaran berhasil' }}</h2>@if(!$test&&$order['paid'])<a class="cta" href="/akses">Buka 365 Materi</a>@endif
+@else<p>Pesanan perlu diperiksa. Jangan membayar QRIS yang sudah kedaluwarsa atau membuat transaksi duplikat.</p>@endif
+<form method="post" action="/checkout/check">@csrf<button class="cta">Cek Pembayaran</button></form>
+@elseif($enabled)<div class="price">Rp100.000</div><form method="post" action="/checkout/create">@csrf<input type="hidden" name="test" value="{{ $test?'1':'0' }}"><button class="cta">{{ $code?'Periksa Pesanan':'Buat QRIS' }}</button></form>@if($code)<p>Pesanan belum terkonfirmasi. Kode yang sama digunakan agar tidak terjadi transaksi duplikat.</p>@endif
+@else<div class="price">Rp100.000</div><p class="flag">Pendaftaran segera dibuka. Pembayaran belum aktif.</p>@endif
+@if($code)<details><summary>Simpan kode akses cadangan</summary><p>Simpan pribadi untuk membuka akses di perangkat lain. Jangan bagikan.</p><code>{{ $code }}</code></details>@endif
+<a class="secondary" href="/akses">Sudah membeli? Buka akses</a>
+</main></body></html>
