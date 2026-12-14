@@ -2642,34 +2642,31 @@ function fastDailyAction(text:string|undefined,callback:string|null):DailyAction
 const FAST_SITE="https://pebisnisdigital.up.railway.app/";
 function fastDailyMenu(state:string){
  const rows:Array<Array<{text:string;callback_data?:string;url?:string}>>=[];
- if(state==="ACTIVE")rows.push([{text:"📚 Status materi",callback_data:"daily:status"}]);
- else if(state==="PAID")rows.push([{text:"📚 Buka 365 materi",callback_data:"daily:access"}]);
- else if(state==="PAUSED")rows.push([{text:"▶️ Lanjutkan materi",callback_data:"daily:subscribe"}]);
- else if(state==="NEW")rows.push([{text:"▶️ Mulai belajar gratis",callback_data:"daily:subscribe"}]);
- if(state!=="PAID")rows.push([{text:"Kenali program",callback_data:"daily:info"}]);
- rows.push([{text:"💬 Bantuan admin",callback_data:"daily:help"}]);
- if(state==="ACTIVE")rows.push([{text:"Berhenti langganan",callback_data:"daily:stop"}]);
+ if(state==="ACTIVE")rows.push([{text:"Cek jadwal materi",callback_data:"daily:status"}]);
+ else if(state==="PAID")rows.push([{text:"Buka 365 materi",callback_data:"daily:access"}]);
+ else if(state==="PAUSED")rows.push([{text:"Lanjutkan belajar",callback_data:"daily:subscribe"}]);
+ else if(state==="NEW")rows.push([{text:"Mulai belajar gratis",callback_data:"daily:subscribe"}]);
  return {inline_keyboard:rows};
 }
 function fastDailyInfo(){
- return {text:"<b>365 episode. Satu langkah kecil setiap hari.</b>\n\nPebisnis Digital membahas bisnis digital, pemanfaatan AI, ide usaha dan cara mulai dari rumah dengan bahasa yang mudah dipahami.\n\n<b>Belajar gratis:</b> satu episode per hari melalui chat pribadi, dengan jadwal penghapusan 24 jam.\n\n<b>Program lengkap:</b> tersedia akses seluruh 365 episode di website resmi, tanpa menunggu kiriman harian.\n\nKenali program dan ketentuannya di website. Kalau ada pertanyaan, admin siap membantu.",reply_markup:{inline_keyboard:[[{text:"Lihat website resmi",url:FAST_SITE}],[{text:"💬 Bantuan admin",callback_data:"daily:help"}],[{text:"Kembali",callback_data:"daily:status"}]]}};
+ return {text:"<b>365 episode. Satu langkah kecil setiap hari.</b>\n\nPebisnis Digital membahas bisnis digital, pemanfaatan AI, ide usaha dan cara mulai dari rumah dengan bahasa yang mudah dipahami.\n\n<b>Belajar gratis:</b> satu episode per hari melalui chat pribadi, dengan jadwal penghapusan 24 jam.\n\n<b>Program lengkap:</b> tersedia akses seluruh 365 episode di website resmi, tanpa menunggu kiriman harian.\n\nKenali program dan ketentuannya di website. Kalau ada pertanyaan, admin siap membantu.",reply_markup:{inline_keyboard:[[{text:"Lihat program lengkap",url:FAST_SITE}]]}};
 }
 function fastDailyWelcome(state:string,next:number|null=null,nextAt:string|null=null){
  if(state==="PAID")return "Selamat datang kembali! 🎉\n\n<b>Akses lengkapmu sudah aktif.</b> Kamu tidak perlu membeli ulang atau menunggu kiriman harian. Buka 365 materi melalui tombol di bawah.";
  if(state==="ACTIVE"){
   const when=nextAt&&Number.isFinite(Date.parse(nextAt))?(Date.parse(nextAt)<=Date.now()?"sedang masuk antrean":new Intl.DateTimeFormat("id-ID",{timeZone:"Asia/Jakarta",day:"numeric",month:"long",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date(nextAt))+" WIB"):"menunggu jadwal";
-  return "<b>Langgananmu aktif!</b>\n\nEpisode berikutnya: EPS "+String(next??1).padStart(3,"0")+"\nJadwal: "+when+".\n\nMateri berikutnya dijadwalkan mulai 06.00 WIB. Tidak perlu daftar ulang.";
+  return "<b>Langgananmu aktif!</b>\n\nEpisode berikutnya: EPS "+String(next??1).padStart(3,"0")+"\nJadwal: "+when+".\n\nMateri berikutnya dijadwalkan mulai 06.00 WIB. Tidak perlu daftar ulang.\n\nButuh bantuan? Ketik pertanyaan di sini. Berhenti: /stopmateri.";
  }
- if(state==="PAUSED")return "<b>Belajar bisa dilanjutkan kapan saja.</b>\n\nLanggananmu sedang berhenti. Tekan Lanjutkan materi untuk kembali belajar dari progres yang tersimpan.";
+ if(state==="PAUSED")return "<b>Belajar bisa dilanjutkan kapan saja.</b>\n\nLanggananmu sedang berhenti. Tekan Lanjutkan belajar untuk kembali belajar dari progres yang tersimpan.";
  if(state==="HOLD")return "<b>Langganan sedang diperiksa.</b>\n\nMateri tidak akan dikirim ulang secara otomatis. Hubungi admin jika membutuhkan bantuan.";
  if(state==="COMPLETE")return "<b>Selamat! Kamu sudah menyelesaikan 365 episode.</b>\n\nTerima kasih sudah belajar bersama Pebisnis Digital.";
- return "👋 <b>Selamat datang di PEBISNIS DIGITAL!</b>\n\nPengen mulai usaha dari rumah, tapi bingung harus mulai dari mana? Belajar bisnis digital dan AI tidak harus langsung paham semuanya.\n\nDi sini kamu bisa belajar bertahap melalui <b>365 episode</b> dengan bahasa yang mudah dipahami.\n\n✅ Gratis satu episode per hari\n✅ Langsung ke chat pribadi, tanpa wajib masuk grup\n✅ Episode pertama masuk antrean setelah aktivasi\n✅ Berikutnya mulai pukul 06.00 WIB\n\nMateri dijadwalkan terhapus setelah 24 jam. Berhenti kapan saja dengan /stopmateri.\n\n<b>Siap mulai dari satu langkah kecil?</b>";
+ return "👋 <b>Selamat datang di PEBISNIS DIGITAL!</b>\n\nMau mulai usaha dari rumah, tapi bingung mulai dari mana?\n\nBelajar bisnis digital dan AI lewat <b>365 episode</b>, dari dasar, dengan bahasa sederhana.\n\n✅ Gratis satu episode per hari\n✅ Materi dikirim langsung ke chat ini\n✅ Episode pertama masuk antrean setelah aktivasi, berikutnya mulai pukul 06.00 WIB\n\nMateri dijadwalkan terhapus setelah 24 jam. Berhenti kapan saja: /stopmateri.\n\n<b>Cukup tekan tombol di bawah.</b>";
 }
 function fastDailyClosing(episode:number,canary:boolean){
  const base="Materi ini akan terhapus setelah 24 jam. Ketik /stopmateri untuk menghentikan langganan.";
  if(canary)return {text:base};
  const intro=episode===365?"<b>Selamat, kamu sampai di episode terakhir!</b>":episode%7===0?"<b>Sudah belajar satu minggu lagi. Apa yang sudah kamu praktikkan?</b>":"<b>Satu episode selesai. Besok, satu langkah lagi.</b>";
- return {text:intro+"\n\nSimpan catatan pentingmu. Materi ini dijadwalkan terhapus setelah 24 jam.\n\nIngin mengenal program 365 episode tanpa menunggu kiriman harian? Lihat informasi program.\n\nBerhenti kapan saja: /stopmateri.",reply_markup:{inline_keyboard:[[{text:"Kenali program",callback_data:"daily:info"}],[{text:"📚 Status materi",callback_data:"daily:status"}]]}};
+ return {text:intro+"\n\nSimpan catatan pentingmu. Materi ini dijadwalkan terhapus setelah 24 jam.\n\nIngin mengenal program 365 episode tanpa menunggu kiriman harian? Lihat informasi program.\n\nBerhenti kapan saja: /stopmateri.",reply_markup:{inline_keyboard:[[{text:"Kenali program lengkap",callback_data:"daily:info"}]]}};
 }
 
 async function fastDailyMode():Promise<DailyMode>{
@@ -2809,7 +2806,7 @@ async function fastDailyCommand(action:DailyAction,workspaceId:string,userId:str
    if(resume.error)throw Error("DAILY_RESUME_FAILED");
   }
   const current=old.data?.state==="HOLD"?"HOLD":old.data?.state==="COMPLETE"?"COMPLETE":"ACTIVE";
-  body=current==="HOLD"||current==="COMPLETE"?fastDailyWelcome(current):mode==="LIVE"?"🎉 <b>Langganan aktif!</b>\n\nKamu sudah masuk kelas Pebisnis Digital. Materi dikirim bertahap, satu episode per hari.\n\nEpisode berikutnya masuk sesuai progres dan jadwalmu. Selamat belajar, jangan cuma dibaca — coba praktikkan satu hal kecil hari ini.":"Pendaftaran tercatat. Pengiriman privat sedang diuji, belum aktif.";
+  body=current==="HOLD"||current==="COMPLETE"?fastDailyWelcome(current):mode==="LIVE"?"🎉 <b>Langganan aktif!</b>\n\nKamu sudah masuk kelas Pebisnis Digital. Materi dikirim bertahap, satu episode per hari.\n\nEpisode berikutnya masuk sesuai progres dan jadwalmu. Tidak perlu menekan tombol lagi untuk menerima materi harian.\n\nButuh bantuan? Ketik pertanyaan di sini. Berhenti: /stopmateri.":"Pendaftaran tercatat. Pengiriman privat sedang diuji, belum aktif.";
   buttons=fastDailyMenu(current);
  }
  try{
