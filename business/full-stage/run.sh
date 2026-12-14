@@ -14,3 +14,6 @@ env -i PATH="$PATH" "$pgbin/pg_ctl" -D "$root/pg" -l "$root/pg.log" -o "-h '' -k
 env -i PATH="$PATH" PGHOST="$root" PGPORT=55431 PGUSER=www-data createdb fixture
 env -i PATH="$PATH" PGHOST="$root" PGPORT=55431 PGUSER=www-data PGDATABASE=fixture psql -X -q -v ON_ERROR_STOP=1 -f /opt/pebisnis-business/full-stage/schema.sql -f /opt/pebisnis-business/full-stage/original-rpc.sql
 env -i PATH="$PATH" PGHOST="$root" PGPORT=55431 BP_NETWORK_FIXTURE_ONLY=1 BP_NET_ROOT="$root" BP_NET_MASTER="$(php -r 'echo bin2hex(random_bytes(32));')" node /opt/pebisnis-business/full-stage/rehearse.mjs
+
+env -i PATH="$PATH" PGHOST="$root" PGPORT=55431 PGUSER=www-data PGDATABASE=fixture psql -X -q -v ON_ERROR_STOP=1 -f /opt/pebisnis-business/full-stage/payment-fixture.sql -f /opt/pebisnis-business/full-stage/settlement-candidate.sql
+env -i PATH="$PATH" PGHOST="$root" PGPORT=55431 BP_NETWORK_FIXTURE_ONLY=1 node /opt/pebisnis-business/full-stage/payment-test.mjs
