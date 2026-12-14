@@ -17,3 +17,6 @@ env -i PATH="$PATH" PGHOST="$root" PGPORT=55431 BP_NETWORK_FIXTURE_ONLY=1 BP_NET
 
 env -i PATH="$PATH" PGHOST="$root" PGPORT=55431 PGUSER=www-data PGDATABASE=fixture psql -X -q -v ON_ERROR_STOP=1 -f /opt/pebisnis-business/full-stage/payment-fixture.sql -f /opt/pebisnis-business/full-stage/settlement-candidate.sql
 env -i PATH="$PATH" PGHOST="$root" PGPORT=55431 BP_NETWORK_FIXTURE_ONLY=1 node /opt/pebisnis-business/full-stage/payment-test.mjs
+
+env -i PATH="$PATH" PGHOST="$root" PGPORT=55431 PGUSER=www-data PGDATABASE=fixture psql -X -q -v ON_ERROR_STOP=1 -f /opt/pebisnis-business/full-stage/checkout-access-fixture.sql -f /opt/pebisnis-business/full-stage/checkout-access-candidate.sql
+env -i PATH="$PATH" PGHOST="$root" PGPORT=55431 BP_NETWORK_FIXTURE_ONLY=1 node /opt/pebisnis-business/full-stage/checkout-access-test.mjs
