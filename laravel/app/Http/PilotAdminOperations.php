@@ -13,7 +13,7 @@ final class PilotAdminOperations{
   $k=$this->key($r);
   if(in_array($d['action'],['block','stop','rollback','reset'],true))$r->session()->forget(['pilot_library_demo','pilot_ops_link']);
   $result=D::with($k,function(BotParityEngine $e)use($k,$d,$r){$result=$e->runtimeAction($d['nonce'],$d['action'],fn($engine)=>D::perform($engine,$k,$d));
-   if(isset($result['token'])&&is_string($result['token'])&&count($e->library($result['token']))===365){$r->session()->put('pilot_library_demo',['hash'=>hash('sha256',$result['token']),'expires'=>time()+1800,'redeemed'=>false,'runtime_key'=>$k]);$r->session()->put('pilot_ops_link','/akses#token='.$result['token']);unset($result['token']);}
+   if(isset($result['token'])&&is_string($result['token'])&&count($e->library($result['token']))===365){$r->session()->put('pilot_library_demo',['hash'=>hash('sha256',$result['token']),'expires'=>time()+1800,'redeemed'=>false,'runtime_key'=>$k]);$r->session()->put('pilot_ops_link','/admin/demo-library#token='.$result['token']);unset($result['token']);}
    return $result;
   });
   $r->session()->put('pilot_ops_notice',json_encode($result,JSON_THROW_ON_ERROR));return redirect('/admin/operasional');

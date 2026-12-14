@@ -50,9 +50,16 @@ try{
  $v=$do('broadcast',['campaign'=>'1']);$n=count(array_filter($v['s']['events'],fn($e)=>$e['kind']==='BROADCAST'));$v=$do('broadcast',['campaign'=>'1']);ck($n===2&&count(array_filter($v['s']['events'],fn($e)=>$e['kind']==='BROADCAST'))===$n,'broadcast consent and dedup');
  $id=array_key_first($v['s']['orders']);$v=$do('approve',['slot'=>0,'order'=>$id,'revision'=>1]);ck($v['s']['orders'][$id]['status']==='PENDING_VERIFICATION','foreign order approval denied');
  $v=$do('reject',['slot'=>1,'order'=>$id,'revision'=>1]);ck($v['s']['orders'][$id]['proof']==='REJECTED','reject proof');$v=$do('proof',['slot'=>1,'order'=>$id]);$v=$do('approve',['slot'=>1,'order'=>$id,'revision'=>2]);ck($v['s']['orders'][$id]['status']==='PAID'&&$v['s']['members'][D::uid(1)]['paid']&&is_string($v['link']),'approve proof and scoped library link');
- $v=$do('magic',['slot'=>2]);ck(is_string($v['link'])&&str_starts_with($v['link'],'/akses#token='),'legacy paid access link');$v=$do('block',['slot'=>2]);ck($v['s']['members'][D::uid(2)]['paid']&&$v['s']['members'][D::uid(2)]['status']==='BLOCKED'&&!$s->has('pilot_library_demo'),'block preserves entitlement and revokes demo session');
+ $v=$do('magic',['slot'=>2]);ck(is_string($v['link'])&&str_starts_with($v['link'],'/admin/demo-library#token='),'legacy paid access link');$v=$do('block',['slot'=>2]);ck($v['s']['members'][D::uid(2)]['paid']&&$v['s']['members'][D::uid(2)]['status']==='BLOCKED'&&!$s->has('pilot_library_demo'),'block preserves entitlement and revokes demo session');
  $v=$do('unblock',['slot'=>2]);ck($v['s']['members'][D::uid(2)]['status']==='PENDING','unblock requires recheck');$v=$do('advance');ck($v['s']['deliveries'][D::uid(0).':3']['state']==='DELETED','24 hour virtual deletion');
  $v=$do('stop');$count=count($v['s']['events']);$v=$do('reply',['slot'=>0,'text'=>'Tidak boleh terkirim']);ck($v['s']['stop']&&count($v['s']['events'])===$count,'emergency prevents send');
+ $fast=new \App\Http\FastWeb();
+ $public=$fast->checkout(req($anon))->render();ck(str_contains($public,'Pembayaran belum aktif')&&!str_contains($public,'action="/checkout/create"'),'website checkout public locked');
+ $access=$fast->page(req($anon))->render();ck(str_contains($access,'Kode akses cadangan'),'stable /akses recovery shell renders');
+ try{$fast->data(req($anon));throw new RuntimeException('anonymous library accepted');}catch(HttpExceptionInterface $e){ck($e->getStatusCode()===403,'unpaid web catalog denied');}
+ try{$fast->create(req($anon,'POST',['test'=>'1']));throw new RuntimeException('anonymous sandbox create accepted');}catch(HttpExceptionInterface $e){ck($e->getStatusCode()===403,'sandbox QRIS admin only');}
+ $health=\App\Http\FastWeb::call(['action'=>'health']);
+ $code=$health['error']??null;echo 'BP_FAST_WEB_HEALTH '.json_encode(['ok'=>($health['ok']??false)===true,'mode'=>in_array($health['mode']??null,['HOLD','SANDBOX','LIVE'],true)?$health['mode']:null,'code'=>is_string($code)&&preg_match('/^[A-Z0-9_]{1,64}$/D',$code)?$code:null,'provider_verified'=>false,'public_enabled'=>\App\Http\FastWeb::publicEnabled()])."\n";
  ck([DB::table('bp_member')->count(),DB::table('bp_pilot_delivery')->count()]===$before,'actual pilot tables unchanged');
  echo 'BP_ADMIN_OPS_PASS '.json_encode(['synthetic_members'=>4,'actual_sent'=>0,'actual_payments'=>0,'live_locked'=>true,'checked_at'=>gmdate(DATE_ATOM)])."\n";
 }catch(\Throwable $e){echo 'BP_ADMIN_OPS_FAIL '.get_class($e).' '.($e instanceof \RuntimeException?$e->getMessage():'TEST_ERROR')."\n";exit(1);}finally{if(is_string($key))D::destroy($key);}

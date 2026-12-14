@@ -8,5 +8,5 @@
 @elseif($enabled)<div class="price">Rp100.000</div><form method="post" action="/checkout/create">@csrf<input type="hidden" name="test" value="{{ $test?'1':'0' }}"><button class="cta">{{ $code?'Periksa Pesanan':'Buat QRIS' }}</button></form>@if($code)<p>Pesanan belum terkonfirmasi. Kode yang sama digunakan agar tidak terjadi transaksi duplikat.</p>@endif
 @else<div class="price">Rp100.000</div><p class="flag">Pendaftaran segera dibuka. Pembayaran belum aktif.</p>@endif
 @if($code)<details><summary>Simpan kode akses cadangan</summary><p>Simpan pribadi untuk membuka akses di perangkat lain. Jangan bagikan.</p><code>{{ $code }}</code></details>@endif
-<a class="secondary" href="/akses">Sudah membeli? Buka akses</a>
+@if($test)<form method="post" action="/akses/keluar">@csrf<button class="secondary">Keluar dari sesi uji</button></form>@endif<a class="secondary" href="/akses">Sudah membeli? Buka akses</a>
 </main></body></html>
