@@ -2,3 +2,5 @@
 .role-brand-head{display:flex;align-items:center;gap:12px}.role-brand-logo{width:36px;height:36px;object-fit:contain;border-radius:7px}.role-brand-preview{width:90px;height:90px;object-fit:contain;border:1px solid #e5e7eb;border-radius:10px}.role-form textarea{width:100%;resize:vertical;padding:10px;border:1px solid #ccd3dc;border-radius:7px}.role-form input[type=color]{width:90px;height:45px;padding:3px}
 
 .role-filter{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.role-filter a{padding:9px 12px;border:1px solid #dbe1e8;border-radius:8px;color:#253246;text-decoration:none}.role-filter a[aria-current=page]{background:#342b6b;color:white;border-color:#342b6b}
+
+.wl-content-preview{display:grid;gap:8px;max-width:640px;background:#e7ecf2;padding:16px;border-radius:12px}.wl-bubble{background:white;border:1px solid #dae0e7;padding:12px 16px;border-radius:12px;white-space:pre-wrap;overflow-wrap:anywhere;color:#17202a}

@@ -2651,6 +2651,12 @@ function fastDailyMenu(state:string){
 function fastDailyInfo(){
  return {text:"<b>365 episode. Satu langkah kecil setiap hari.</b>\n\nPebisnis Digital membahas bisnis digital, pemanfaatan AI, ide usaha dan cara mulai dari rumah dengan bahasa yang mudah dipahami.\n\n<b>Belajar gratis:</b> satu episode per hari melalui chat pribadi, dengan jadwal penghapusan 24 jam.\n\n<b>Program lengkap:</b> tersedia akses seluruh 365 episode di website resmi, tanpa menunggu kiriman harian.\n\nKenali program dan ketentuannya di website. Kalau ada pertanyaan, admin siap membantu.",reply_markup:{inline_keyboard:[[{text:"Lihat program lengkap",url:FAST_SITE}]]}};
 }
+async function originalDeliveryBrand(){
+ const r=await supabase.from("bp_business_registry_v3").select("brand_name,brand_sender,brand_welcome").eq("id","6dd76a1e-40c2-4f77-918d-3ab30af1d201").eq("state","LIVE_ORIGINAL").maybeSingle();
+ if(r.error||!r.data)return null;
+ return {name:typeof r.data.brand_name==="string"?r.data.brand_name.trim().slice(0,100):"",sender:typeof r.data.brand_sender==="string"?r.data.brand_sender.trim().slice(0,100):"",welcome:typeof r.data.brand_welcome==="string"?r.data.brand_welcome.trim().slice(0,1200):""};
+}
+function brandPlain(value:string){return value.replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;");}
 function fastDailyWelcome(state:string,next:number|null=null,nextAt:string|null=null){
  if(state==="PAID")return "Selamat datang kembali! 🎉\n\n<b>Akses lengkapmu sudah aktif.</b> Kamu tidak perlu membeli ulang atau menunggu kiriman harian. Buka 365 materi melalui tombol di bawah.";
  if(state==="ACTIVE"){
@@ -2780,6 +2786,11 @@ async function fastDailyCommand(action:DailyAction,workspaceId:string,userId:str
   if(sub.error)throw Error("DAILY_MENU_READ");
   const state=sub.data?.state??"NEW";
   body=fastDailyWelcome(state,sub.data?.next_episode??null,sub.data?.next_at??null);
+  if(state==="NEW"){
+   const branding=await originalDeliveryBrand();
+   if(branding?.name&&branding.name.toUpperCase()!=="PEBISNIS DIGITAL")body=body.replace("PEBISNIS DIGITAL!",()=>brandPlain(branding.name)+"!");
+   if(branding?.welcome)body=body.replace("</b>\n\n",()=>"</b>\n\n"+brandPlain(branding.welcome)+"\n\n");
+  }
   buttons=fastDailyMenu(state);
  }else{
   const old=await supabase.from("bp_fast_daily_subscriptions").select("state,next_episode").eq("workspace_id",workspaceId).eq("user_id",userId).eq("chat_id",chatId).maybeSingle();
@@ -2898,6 +2909,7 @@ async function fastDailyTick(controls:EmergencyControls){
  const due=await query.order("next_at").limit(canary?1:4);
  const batchStarted=Date.now();
  if(due.error)throw Error("DAILY_DUE_READ");
+ const branding=due.data?.length&&!canary?await originalDeliveryBrand():null;
  for(const sub of due.data??[]){
   if(Date.now()-batchStarted>35000)break;
   const uid=sub.user_id,wid=sub.workspace_id,chat=Number(sub.chat_id),episode=Number(sub.next_episode);
@@ -2939,9 +2951,11 @@ async function fastDailyTick(controls:EmergencyControls){
   }
   try{
    await stillAllowed();
-   if(post.data.image_path){const img=await sendEpisodePhoto(runtime.bot_token,chat,post.data.image_path,"EPS "+String(episode).padStart(3,"0")+" · Pebisnis Digital");if(img)await remember(img.message_id);}
+   if(post.data.image_path){const img=await sendEpisodePhoto(runtime.bot_token,chat,post.data.image_path,"EPS "+String(episode).padStart(3,"0")+" · "+(branding?.name&&branding.name.toUpperCase()!=="PEBISNIS DIGITAL"?branding.name:"Pebisnis Digital"));if(img)await remember(img.message_id);}
    for(const part of parts){await stillAllowed();const msg=await telegramFormattedCall<SentMessage>(runtime.bot_token,"sendMessage",{chat_id:chat,text:part});await remember(msg.message_id);}
-   await stillAllowed();const notice=await telegramFormattedCall<SentMessage>(runtime.bot_token,"sendMessage",{chat_id:chat,...fastDailyClosing(episode,!!canary)});await remember(notice.message_id);
+   await stillAllowed();const closing=fastDailyClosing(episode,!!canary);
+   if(branding?.sender&&branding.sender!=="Teh Vini dari Pebisnis Digital")closing.text+="\n\nPengirim: "+brandPlain(branding.sender);
+   const notice=await telegramFormattedCall<SentMessage>(runtime.bot_token,"sendMessage",{chat_id:chat,...closing});await remember(notice.message_id);
    const sent=await supabase.from("bp_fast_daily_deliveries").update({state:"SENT",sent_at:new Date().toISOString()}).eq("id",id).eq("state","RESERVED");
    if(sent.error)throw Error("DAILY_SEND_FINISH");
    const advance=await supabase.from("bp_fast_daily_subscriptions").update({next_episode:episode+1,next_at:fastDailyTomorrow(),state:canary?"PAUSED":episode===365?"COMPLETE":"ACTIVE",updated_at:new Date().toISOString()}).eq("user_id",uid).eq("workspace_id",wid).eq("state","ACTIVE").eq("next_episode",episode);

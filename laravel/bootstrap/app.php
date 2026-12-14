@@ -11,6 +11,11 @@ return Application::configure(basePath: dirname(__DIR__))
    Route::post('/pilot/webhook/{bot}',[\App\Http\PilotWeb::class,'webhook'])->whereUuid('bot')->middleware('throttle:30,1');
    Route::middleware('web')->group(function(){
     Route::get('/',[\App\Http\ReleaseLanding::class,'page'])->name('bp.pilot.release');
+    Route::get('/bisnis/{number}',[\App\Http\ReleaseLanding::class,'partner'])->where('number','[0-9]{1,9}')->middleware('throttle:60,1');
+    Route::get('/bisnis/{number}/theme.css',[\App\Http\ReleaseLanding::class,'theme'])->where('number','[0-9]{1,9}')->middleware('throttle:60,1');
+    Route::get('/bisnis/{number}/logo',[\App\Http\ReleaseLanding::class,'logo'])->where('number','[0-9]{1,9}')->middleware('throttle:60,1');
+    Route::get('/admin/landing/preview',[\App\Http\BotAdmin::class,'landingPreview'])->middleware('throttle:30,1');
+    Route::get('/admin/landing/theme.css',[\App\Http\BotAdmin::class,'landingTheme'])->middleware('throttle:60,1');
     Route::get('/superadmin',[\App\Http\PilotWeb::class,'page']);
     Route::get('/mitra/masuk',[\App\Http\BotAdmin::class,'magicPage'])->name('bp.partner.magic');
     Route::post('/mitra/masuk',[\App\Http\BotAdmin::class,'magicRedeem'])->middleware('throttle:10,1')->block(30,10);

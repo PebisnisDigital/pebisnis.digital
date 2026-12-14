@@ -36,7 +36,7 @@ final class BotAdmin{
  public function page(Request $r){
   PilotApp::guard();$tab=$r->query('menu','dashboard');
   if(in_array($tab,['materi','pengaturan'],true)&&PilotWeb::isSignedIn($r))return redirect('/superadmin?menu='.$tab);
-  abort_unless(is_string($tab)&&in_array($tab,['dashboard','member','transaksi','harga','rekening','qris','branding','bot','cs','broadcast'],true),404);
+  abort_unless(is_string($tab)&&in_array($tab,['dashboard','member','transaksi','harga','rekening','qris','branding','bot','cs','broadcast','landing','content'],true),404);
   $b=self::principal($r);if(!$b)return view('business.bot-admin-login');
   $original=$b['id']===self::ORIGINAL&&$b['kind']==='ORIGINAL';
   if($original&&$tab==='transaksi')return redirect('/admin/transfer');
@@ -46,7 +46,12 @@ final class BotAdmin{
   $historical=$original&&$tab==='dashboard'?self::call(['action'=>'original_sales']):[];
   $broadcast=$original&&$tab==='broadcast'?self::call(['action'=>'partner_broadcast','change'=>'list','id'=>$b['id']]):[];
   $brand=self::call(['action'=>'business_brand_get','id'=>$b['id']])['brand']??[];
-  return view('business.bot-admin',['business'=>$b,'brand'=>$brand,'tab'=>$tab,'original'=>$original,'live'=>$live,'historical'=>$historical,'broadcast'=>$broadcast,'filter'=>$filter,'super'=>PilotWeb::isSignedIn($r)]);
+  $sample=null;
+  if($tab==='content'){
+   $episode=$r->validate(['episode'=>'nullable|integer|min:1|max:365'])['episode']??1;
+   $catalog=\App\Support\Business\PilotMemberJourney::catalog();$sample=$catalog[(int)$episode]??null;
+  }
+  return view('business.bot-admin',['business'=>$b,'brand'=>$brand,'sample'=>$sample,'tab'=>$tab,'original'=>$original,'live'=>$live,'historical'=>$historical,'broadcast'=>$broadcast,'filter'=>$filter,'super'=>PilotWeb::isSignedIn($r)]);
  }
  public function login(Request $r){
   PilotApp::guard();$d=$r->validate(['email'=>'required|email|max:190','password'=>'required|string|max:72']);
@@ -91,7 +96,7 @@ final class BotAdmin{
    $file=$r->file('logo');$info=@getimagesize($file->getRealPath());abort_unless($info&&in_array($info['mime'],['image/png','image/jpeg','image/webp'],true)&&$info[0]>0&&$info[1]>0&&$info[0]<=1500&&$info[1]<=1500,422,'Logo harus PNG, JPG atau WebP, maksimal 1500 × 1500 px.');
    $p['logo']=base64_encode(file_get_contents($file->getRealPath()));$p['logo_type']=$info['mime'];
   }elseif(($d['remove_logo']??null)==='1')$p['remove_logo']=true;
-  $res=self::call($p);return redirect('/admin?menu=branding')->with('notice',($res['ok']??false)?'Branding tersimpan. Identitas dashboard sudah berubah; konten bot dan halaman penjualan belum diganti.':'Branding belum tersimpan. Muat ulang dan periksa isian.');
+  $res=self::call($p);return redirect('/admin?menu=branding')->with('notice',($res['ok']??false)?'Branding tersimpan. Dashboard, preview dan landing page mengikuti identitas bisnis. Original menerapkan nama merek dan pengirim pada materi baru.':'Branding belum tersimpan. Muat ulang dan periksa isian.');
  }
  public function logo(Request $r){
   $b=self::principal($r);abort_unless($b,403);$res=self::call(['action'=>'business_brand_logo','id'=>$b['id']]);
@@ -106,6 +111,15 @@ final class BotAdmin{
   if(!is_array($identity)||($identity['is_bot']??false)!==true||!is_string($identity['username']??null)||strtolower($identity['username'])==='pebisnis_digital_bot'||(string)($identity['id']??'')==='9215947496'||!str_starts_with($d['bot_token'],(string)$identity['id'].':'))return redirect('/admin?menu=bot')->with('notice','Token tidak valid atau bot Original dilindungi.');
   $res=self::call(['action'=>'business_bot','id'=>$b['id'],'expected_at'=>$d['expected_at'],'bot_username'=>strtolower($identity['username']),'bot_id'=>(string)$identity['id'],'bot_token_enc'=>Crypt::encryptString(json_encode(['id'=>$b['id'],'token'=>$d['bot_token']],JSON_THROW_ON_ERROR))]);
   return redirect('/admin?menu=bot')->with('notice',($res['ok']??false)?'Identitas bot terverifikasi dan tersimpan. Webhook tidak diubah.':'Bot gagal disimpan. Bot mungkin sudah digunakan atau data berubah.');
+ }
+ public function landingPreview(Request $r){
+  $b=self::principal($r);abort_unless($b,403);
+  $rb=self::call(['action'=>'business_brand_get','id'=>$b['id']]);abort_unless(($rb['ok']??false)===true,503);$brand=$rb['brand'];
+  return view('business.release-landing',['commerce'=>false,'quote'=>['ok'=>true,'price'=>$b['price']],'brand'=>['name'=>$brand['brand_name']??$b['name'],'color'=>$brand['brand_color']??'#171717','has_logo'=>$brand['has_logo']??false,'bot_username'=>$b['bot_username']],'preview'=>true,'home'=>'/admin?menu=landing','theme'=>'/admin/landing/theme.css','logoUrl'=>'/admin/branding/logo']);
+ }
+ public function landingTheme(Request $r){
+  $b=self::principal($r);abort_unless($b,403);$res=self::call(['action'=>'business_brand_get','id'=>$b['id']]);abort_unless(($res['ok']??false)===true,503);
+  return ReleaseLanding::themeResponse($res['brand']['brand_color']??'#171717');
  }
  public function broadcast(Request $r){
   $b=self::principal($r);abort_unless($b&&$b['id']===self::ORIGINAL,403);

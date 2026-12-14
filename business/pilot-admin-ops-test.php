@@ -123,6 +123,14 @@ try{
  $bcList=\App\Http\FastWeb::call(['action'=>'partner_broadcast','change'=>'list','id'=>\App\Http\BotAdmin::ORIGINAL]);
  ck(($bcList['ok']??false)===true&&isset($bcList['eligible']),'broadcast audience read-only');
  try{$botAdmin->qrisCheck(req($anon,'POST',[]));throw new RuntimeException('anonymous qris probe accepted');}catch(HttpExceptionInterface $e){ck($e->getStatusCode()===403,'anonymous qris probe denied');}
+ $landingPreview=$botAdmin->landingPreview(req($botOnly))->render();
+ ck(str_contains($landingPreview,'PREVIEW')&&!str_contains($landingPreview,'href="/daftar"')&&!str_contains($landingPreview,'href="/akses"'),'landing preview cannot route into checkout or buyer access');
+ $publicLanding=(new \App\Http\ReleaseLanding())->partner('001')->render();
+ ck(str_contains($publicLanding,'365 episode')&&str_contains($publicLanding,'href="https://t.me/pebisnis_digital_bot"'),'Original numbered public landing works');
+ $materialReq=req($botOnly);$materialReq->query->set('menu','content');$materialReq->query->set('episode','1');
+ ck(str_contains($botAdmin->page($materialReq)->render(),'Preview internal'),'shared catalog preview renders');
+ try{$botAdmin->landingPreview(req($anon));throw new RuntimeException('anonymous landing preview accepted');}catch(HttpExceptionInterface $e){ck($e->getStatusCode()===403,'anonymous preview denied');}
+ echo "BP_WHITE_LABEL_LANDING_CONTENT_PASS\n";
  echo "BP_BROADCAST_PAYMENT_PASS\n";
  echo "BP_MITRA_CS_DASHBOARD_PASS\n";
  $partners=$botAdmin->partners(req($s))->render();

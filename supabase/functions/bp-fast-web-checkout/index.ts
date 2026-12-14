@@ -70,6 +70,16 @@ Deno.serve(async req=>{
     return json(200,{ok:true,read_only:true,id_matches:d.transaction_id===old.gateway_transaction_id,test_confirmed:d.is_test===true,has_amount:integer(d.amount)!==null,has_total:integer(d.total_amount)!==null,status:["pending","success","expired","failed","cancelled"].includes(d.status)?d.status:null});
    }catch(e){return json(503,{error:providerCode(e),read_only:true});}
   }
+  if(input.action==="public_brand"||input.action==="public_brand_logo"){
+   const num=integer(input.number??1);
+   if(num!==1)return json(404,{error:"BUSINESS_NOT_FOUND"});
+   const fields=input.action==="public_brand"?"name,brand_name,brand_color,brand_logo_type,bot_username,member_number,price":"brand_logo,brand_logo_type";
+   const {data:b,error}=await db.from("bp_business_registry_v3").select(fields).eq("member_number",num).eq("id",ORIGINAL).eq("state","LIVE_ORIGINAL").eq("admin_enabled",true).maybeSingle();
+   if(error||!b)return json(404,{error:"BUSINESS_NOT_FOUND"});
+   const v=b as any;
+   if(input.action==="public_brand_logo")return v.brand_logo&&v.brand_logo_type?json(200,{ok:true,logo:v.brand_logo,type:v.brand_logo_type}):json(404,{error:"NO_LOGO"});
+   return json(200,{ok:true,brand:{name:v.brand_name??v.name,color:v.brand_color,has_logo:!!v.brand_logo_type,bot_username:v.bot_username,number:v.member_number,price:v.price}});
+  }
   if(input.action==="public_quote"){
    const {data:b,error}=await db.from("bp_business_registry_v3").select("price,banks,updated_at").eq("id",ORIGINAL).eq("kind","ORIGINAL").single();
    if(error||!b||cfg.mode!=="MANUAL")return json(503,{error:"SALES_HOLD"});
