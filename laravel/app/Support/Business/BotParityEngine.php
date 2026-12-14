@@ -5,16 +5,17 @@ use PDO;
 final class BotParityEngine{
  // Isolated synthetic-only adapter. No Telegram, HTTP, payment gateway, Original DB, or real member writes.
  public const PRODUCT='PEBISNIS DIGITAL TELEGRAM';
- public const FIXTURE_MIN=990000000000000; public const FIXTURE_MAX=990000000000099;
- private PDO $db;private array $catalog;private string $signing;private bool $outer=false;
+ public const FIXTURE_MIN=990000000000000; public const FIXTURE_MAX=990000000000099; public const LOAD_MAX=990000000000999;
+ private PDO $db;private array $catalog;private string $signing;private bool $outer=false;private bool $loadScope=false;
  public function __construct(string $path,array $catalog,string $signing){
   if(!CutoverRehearsal::liveLocked()||getenv('BP_PILOT_APP')!=='1'||getenv('BP_PILOT_SEND_FREE')!=='0'||getenv('BUSINESS_PAYMENT_LIVE')!=='0'||getenv('BUSINESS_SEND_LIVE')!=='0'||!(str_starts_with($path,sys_get_temp_dir().'/bp-parity-')||preg_match('~^/pilot-private/runtime-lab/bp-parity-admin-[a-f0-9]{48}/fixture\.sqlite$~D',$path))||!str_ends_with($path,'/fixture.sqlite')||is_link($path)||strlen($signing)<32)throw new \RuntimeException('PARITY_SCOPE_REFUSED');
   if(count($catalog)!==365||array_keys($catalog)!==range(1,365))throw new \RuntimeException('CATALOG_INCOMPLETE');
+  $this->loadScope=PHP_SAPI==='cli'&&preg_match('~^'.preg_quote(sys_get_temp_dir(),'~').'/bp-parity-load-[a-f0-9]{24}/fixture\.sqlite$~D',$path)===1;
   $this->catalog=$catalog;$this->signing=$signing;$this->db=new PDO('sqlite:'.$path,null,null,[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION]);chmod($path,0600);
   $this->db->exec('PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS state(id INTEGER PRIMARY KEY CHECK(id=1), body TEXT NOT NULL);');
   $q=$this->db->prepare('INSERT OR IGNORE INTO state VALUES(1,?)');$q->execute([json_encode(['members'=>[],'updates'=>[],'orders'=>[],'links'=>[],'deliveries'=>[],'events'=>[],'threads'=>[],'clock'=>1700000000,'seq'=>0,'stop'=>false,'published'=>[]],JSON_THROW_ON_ERROR)]);
  }
- private static function uid(int $uid):string{if($uid<self::FIXTURE_MIN||$uid>self::FIXTURE_MAX)throw new \InvalidArgumentException('SYNTHETIC_ID_ONLY');return (string)$uid;}
+ private function uid(int $uid):string{if($uid<self::FIXTURE_MIN||$uid>($this->loadScope?self::LOAD_MAX:self::FIXTURE_MAX))throw new \InvalidArgumentException('SYNTHETIC_ID_ONLY');return (string)$uid;}
  private function tx(callable $fn):mixed{
   if(!$this->outer)$this->db->exec('BEGIN IMMEDIATE');
   try{$s=json_decode($this->db->query('SELECT body FROM state WHERE id=1')->fetchColumn(),true,32,JSON_THROW_ON_ERROR);$r=$fn($s);$q=$this->db->prepare('UPDATE state SET body=? WHERE id=1');$q->execute([json_encode($s,JSON_THROW_ON_ERROR)]);if(!$this->outer)$this->db->exec('COMMIT');return $r;}catch(\Throwable $e){if(!$this->outer)$this->db->exec('ROLLBACK');throw $e;}
@@ -22,6 +23,9 @@ final class BotParityEngine{
  private function queueMock(array &$s,int $id,int $uid,string $kind,array $body=[],string $fault='none'):void{
   if(count($s['mock_outbox']??[])>=10000)throw new \RuntimeException('OUTBOX_CAP_HOLD');
   $s['mock_outbox'][$id]=['id'=>$id,'uid'=>$uid,'kind'=>$kind,'episode'=>$body['episode']??null,'daily'=>$body['daily']??false,'generation'=>$s['generation']??1,'status'=>'QUEUED','attempts'=>0,'due'=>0,'transport'=>'MOCK','fault'=>$fault,'result'=>null];
+ }
+ private function holdRecipient(array &$s,string $uid,array $kinds,string $reason):void{
+  foreach($s['mock_outbox']??[] as $id=>$row)if((string)$row['uid']===$uid&&in_array($row['status'],['QUEUED','RETRY'],true)&&(!$kinds||in_array($row['kind'],$kinds,true))){$s['mock_outbox'][$id]['status']='HOLD';$s['mock_outbox'][$id]['result']=$reason;}
  }
  private function cancelMock(array &$s,string $reason):void{foreach($s['mock_outbox']??[] as $id=>$row)if(in_array($row['status'],['QUEUED','RETRY'],true)){$s['mock_outbox'][$id]['status']='HOLD';$s['mock_outbox'][$id]['result']=$reason;}}
  public function mockProbe(string $fault):void{
@@ -38,7 +42,7 @@ final class BotParityEngine{
    if($v['provider']==='telegram'){
     $uk='telegram-update:'.$d['update_id'];$prior=$s['mock_ingress'][$uk]??null;
     if($prior!==null)return ['result'=>hash_equals($prior,$v['digest'])?'DUPLICATE_WEBHOOK':'WEBHOOK_CONFLICT'];
-    $r=$e->ingest($d);
+    $d['update_id']+=281474976710656;$r=$e->ingest($d);
     $uid=$d['message']['from']['id'];$e->recordBotOutcome($uid,$r['result']);
     $e->tx(function(array &$s)use($uk,$v){$s['mock_ingress'][$uk]=$v['digest'];});
    }else{$r=$e->mockQris($d['order'],$d['amount'],$d['status'],hash_hmac('sha256',$d['order'].'|'.$d['amount'].'|'.$d['status'],$e->signing));}
@@ -90,7 +94,7 @@ final class BotParityEngine{
    $this->db->exec('COMMIT');return $r;
   }catch(\Throwable $x){$this->db->exec('ROLLBACK');throw $x;}finally{$this->outer=false;}
  }
- public function recordBotOutcome(int $uid,string $result):void{$id=self::uid($uid);$this->tx(function(array &$s)use($id,$result){
+ public function recordBotOutcome(int $uid,string $result):void{$id=$this->uid($uid);$this->tx(function(array &$s)use($id,$result){
   if($s['stop']||!isset($s['members'][$id])||!preg_match('/^[A-Z0-9_]{1,64}$/D',$result))return;
   $s['inbox'][$id]??=['state'=>'OPEN','messages'=>[]];if(count($s['inbox'][$id]['messages'])<80)$s['inbox'][$id]['messages'][]=['side'=>'BOT','text'=>$result,'at'=>$s['clock']];
  });}
@@ -120,11 +124,11 @@ final class BotParityEngine{
  }
  public function state():array{return $this->tx(fn(array &$s)=>$s);}
  public function fixture(int $uid,string $status='ACTIVE',?int $last=0,array $claimed=[],bool $paid=false,bool $marketing=false):void{
-  $id=self::uid($uid);if(!in_array($status,['ACTIVE','PENDING','BLOCKED'],true)||($last!==null&&($last<0||$last>365)))throw new \InvalidArgumentException('FIXTURE');
+  $id=$this->uid($uid);if(!in_array($status,['ACTIVE','PENDING','BLOCKED'],true)||($last!==null&&($last<0||$last>365)))throw new \InvalidArgumentException('FIXTURE');
   $this->tx(function(array &$s)use($id,$status,$last,$claimed,$paid,$marketing){if(isset($s['members'][$id]))throw new \RuntimeException('EXISTS');$s['members'][$id]=['status'=>$status,'last'=>$last,'claimed'=>$claimed,'paid'=>$paid,'daily'=>false,'marketing'=>$marketing,'next'=>$s['clock'],'support'=>0,'membership'=>$status==='ACTIVE'];});
  }
  private function emit(array &$s,string $id,string $kind,array $body=[]):array{
-  self::uid((int)$id);if($s['stop'])return ['result'=>'EMERGENCY_HOLD'];
+  $this->uid((int)$id);if($s['stop'])return ['result'=>'EMERGENCY_HOLD'];
   $e=['id'=>++$s['seq'],'uid'=>$id,'kind'=>$kind,'body'=>$body,'at'=>$s['clock'],'transport'=>'SIMULATED'];$s['events'][]=$e;
   $this->queueMock($s,$e['id'],(int)$id,$kind,$body);
   return ['result'=>$kind,'event'=>$e['id']]+$body;
@@ -148,7 +152,7 @@ final class BotParityEngine{
  public function ingest(array $u):array{
   $n=$u['update_id']??null;$cb=$u['callback_query']??null;$m=$cb['message']??$u['message']??null;$from=$cb['from']??$m['from']??null;$chat=$m['chat']??null;
   if(!is_int($n)||$n<0||!is_int($from['id']??null)||($from['is_bot']??null)!==false||!is_array($chat))return ['result'=>'IGNORED'];
-  try{$uid=self::uid($from['id']);}catch(\InvalidArgumentException){return ['result'=>'SYNTHETIC_ONLY'];}
+  try{$uid=$this->uid($from['id']);}catch(\InvalidArgumentException){return ['result'=>'SYNTHETIC_ONLY'];}
   $type=$chat['type']??'';$text=trim((string)($m['text']??''));$cmd=strtoupper($text);$action=$cb['data']??'';
   return $this->tx(function(array &$s)use($n,$uid,$type,$chat,$m,$cmd,$action,$text){
    if(isset($s['updates'][$n]))return ['result'=>'DUPLICATE_UPDATE'];$s['updates'][$n]=true;
@@ -165,9 +169,9 @@ final class BotParityEngine{
    }
    $r=&$s['members'][$uid];if($r['status']==='BLOCKED')return ['result'=>'BLOCKED'];
    if($cmd==='SETUJU MATERI HARIAN'){if($r['status']!=='ACTIVE'||$r['paid'])return ['result'=>'HOLD'];$r['daily']=true;return $this->emit($s,$uid,'DAILY_OPT_IN');}
-   if(in_array($cmd,['STOP MATERI','/STOPMATERI','/STOP'],true)){$r['daily']=false;return $this->emit($s,$uid,'DAILY_OPT_OUT');}
+   if(in_array($cmd,['STOP MATERI','/STOPMATERI','/STOP'],true)){$r['daily']=false;foreach($s['mock_outbox']??[] as $qid=>$row)if((string)$row['uid']===$uid&&$row['daily']&&in_array($row['status'],['QUEUED','RETRY'],true)){$s['mock_outbox'][$qid]['status']='HOLD';$s['mock_outbox'][$qid]['result']='OPT_OUT_NO_REPLAY';}return $this->emit($s,$uid,'DAILY_OPT_OUT');}
    if($cmd==='/SUBSCRIBE'){$r['marketing']=true;return $this->emit($s,$uid,'MARKETING_OPT_IN');}
-   if($action==='broadcast:unsubscribe'){$r['marketing']=false;return $this->emit($s,$uid,'MARKETING_OPT_OUT');}
+   if($action==='broadcast:unsubscribe'){$r['marketing']=false;$this->holdRecipient($s,$uid,['BROADCAST','FOLLOWUP'],'MARKETING_OPT_OUT');return $this->emit($s,$uid,'MARKETING_OPT_OUT');}
    if(preg_match('~^/?AKSES(?:@[A-Z0-9_]+)?$~D',$cmd))return $this->issue($s,$uid);
    if($action==='onboarding:check'||str_starts_with($cmd,'/START')){if($r['membership'])$r['status']='ACTIVE';return $this->emit($s,$uid,$r['membership']?'ONBOARDING_ACTIVE':'MEMBERSHIP_REQUIRED');}
    if($action==='checkout:create'||preg_match('~^(?:BELI|/BELI(?:@[A-Z0-9_]+)?)(?: ([A-Z0-9_-]{1,40}))?$~D',$cmd,$p)){
@@ -187,12 +191,12 @@ final class BotParityEngine{
    if($text!==''){$r['support']++;return $this->emit($s,$uid,'SUPPORT_REVIEW');}return ['result'=>'IGNORED'];
   });
  }
- public function membership(int $uid,bool $joined):void{$id=self::uid($uid);$this->tx(function(array &$s)use($id,$joined){if(!isset($s['members'][$id])||$s['members'][$id]['status']==='BLOCKED')return;$s['members'][$id]['membership']=$joined;$s['members'][$id]['status']=$joined?'ACTIVE':'PENDING';});}
+ public function membership(int $uid,bool $joined):void{$id=$this->uid($uid);$this->tx(function(array &$s)use($id,$joined){if(!isset($s['members'][$id])||$s['members'][$id]['status']==='BLOCKED')return;$s['members'][$id]['membership']=$joined;$s['members'][$id]['status']=$joined?'ACTIVE':'PENDING';});}
  public function thread(int $thread,int $episode):void{if($thread<1||$episode<1||$episode>365)throw new \InvalidArgumentException('THREAD');$this->tx(function(array &$s)use($thread,$episode){if(isset($s['threads'][$thread])&&$s['threads'][$thread]!==$episode)throw new \RuntimeException('THREAD_CONFLICT');$s['threads'][$thread]=$episode;});}
  private function settle(array &$s,string $id,string $source):array{
   $o=&$s['orders'][$id];if($o['status']==='PAID')return ['result'=>'ALREADY_SETTLED'];
   if(!in_array($o['status'],['PENDING_PAYMENT','PENDING_VERIFICATION'],true)||$o['expires']<=$s['clock']||$s['stop'])return ['result'=>'SETTLEMENT_DENIED'];
-  $o['status']='PAID';$o['settlement']=$source;$uid=$o['uid'];$s['members'][$uid]['paid']=true;$s['members'][$uid]['daily']=false;
+  $o['status']='PAID';$o['settlement']=$source;$uid=$o['uid'];$s['members'][$uid]['paid']=true;$s['members'][$uid]['daily']=false;$this->holdRecipient($s,$uid,['EPISODE_PHOTO','EPISODE_TEXT','FOLLOWUP'],'PAID_NO_FREE_SEND');
   return $this->issue($s,$uid);
  }
  public function reviewProof(string $id,int $revision,bool $approve):array{return $this->tx(function(array &$s)use($id,$revision,$approve){
@@ -208,7 +212,7 @@ final class BotParityEngine{
   if(!preg_match('/^[a-f0-9]{64}$/D',$token))return [];$l=$s['links'][hash('sha256',$token)]??null;
   return !$s['stop']&&$l&&$l['expires']>$s['clock']&&($s['members'][$l['uid']]['paid']??false)&&($s['members'][$l['uid']]['status']??'BLOCKED')!=='BLOCKED'?array_values($this->catalog):[];
  });}
- public function daily(int $uid,bool $uncertain=false):array{$id=self::uid($uid);return $this->tx(function(array &$s)use($id,$uncertain){
+ public function daily(int $uid,bool $uncertain=false):array{$id=$this->uid($uid);return $this->tx(function(array &$s)use($id,$uncertain){
   $m=$s['members'][$id]??null;if(!$m||$m['last']===null||$m['last']>=365||$m['next']>$s['clock']||($m['claimed']&&max($m['claimed'])>$m['last']))return ['result'=>'PROGRESS_OR_SCHEDULE_HOLD'];return $this->claim($s,$id,$m['last']+1,true,$uncertain);
  });}
  public function advance(int $seconds):array{if($seconds<0||$seconds>31*86400)throw new \InvalidArgumentException('CLOCK');return $this->tx(function(array &$s)use($seconds){
@@ -221,7 +225,7 @@ final class BotParityEngine{
  public function broadcast(string $campaign):int{return $this->tx(function(array &$s)use($campaign){if($s['stop'])return 0;$n=0;foreach($s['members'] as $id=>$m){$key='bc:'.$campaign.':'.$id;if($m['status']!=='ACTIVE'||!$m['marketing']||isset($s['published'][$key]))continue;$s['published'][$key]=true;$this->emit($s,(string)$id,'BROADCAST');$n++;}return $n;});}
  public function publish(int $ep):bool{return $this->tx(function(array &$s)use($ep){if($s['stop']||!isset($this->catalog[$ep])||isset($s['published']['ep:'.$ep]))return false;$s['published']['ep:'.$ep]=true;return true;});}
  public function operator(string $action,int $uid,string $text='',string $nonce=''):array{
-  $id=self::uid($uid);return $this->tx(function(array &$s)use($action,$id,$text,$nonce){
+  $id=$this->uid($uid);return $this->tx(function(array &$s)use($action,$id,$text,$nonce){
    if($s['stop'])return ['result'=>'EMERGENCY_HOLD'];
    if(!isset($s['members'][$id]))return ['result'=>'UNKNOWN'];
    if(!preg_match('/^[a-f0-9]{32}$/D',$nonce))return ['result'=>'INVALID_ACTION'];
@@ -234,8 +238,8 @@ final class BotParityEngine{
     return $action==='reply'?$this->emit($s,$id,'CS_REPLY',['text'=>$text]):['result'=>'INBOX_RECEIVED'];
    }
    if($action==='close'){$in['state']='RESOLVED';return ['result'=>'INBOX_RESOLVED'];}
-   if($action==='block'){$m['status']='BLOCKED';$m['daily']=false;$m['marketing']=false;foreach($s['links'] as $h=>$l)if($l['uid']===$id)unset($s['links'][$h]);return ['result'=>'MEMBER_BLOCKED'];}
-   if($action==='unblock'){$m['status']='PENDING';$m['membership']=false;return ['result'=>'MEMBER_PENDING_RECHECK'];}
+   if($action==='block'){$m['status']='BLOCKED';$m['daily']=false;$m['marketing']=false;$this->holdRecipient($s,$id,[],'BLOCKED_NO_REPLAY');foreach($s['links'] as $h=>$l)if($l['uid']===$id)unset($s['links'][$h]);return ['result'=>'MEMBER_BLOCKED'];}
+   if($action==='unblock'){if($m['status']!=='BLOCKED')return ['result'=>'NOT_BLOCKED'];$m['status']='PENDING';$m['membership']=false;return ['result'=>'MEMBER_PENDING_RECHECK'];}
    return ['result'=>'INVALID_ACTION'];
   });
  }

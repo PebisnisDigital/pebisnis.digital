@@ -6,7 +6,7 @@ use Illuminate\Support\Facades\Route;
 return Application::configure(basePath: dirname(__DIR__))
  ->withRouting(using: static function():void{
   if(getenv('BP_PILOT_APP')==='1'&&getenv('APP_ENV')==='business-pilot'){
-   Route::post('/pilot/mock-webhook/{provider}',[\App\Http\PilotMockWebhook::class,'receive'])->whereIn('provider',['telegram','qris'])->middleware('throttle:30,1');
+   Route::post('/pilot/mock-webhook/{provider}',[\App\Http\PilotMockWebhook::class,'receive'])->whereIn('provider',['telegram','qris'])->middleware('throttle:30,1,mock-ingress');
    Route::get('/up',[\App\Http\PilotWeb::class,'health']);
    Route::post('/pilot/webhook/{bot}',[\App\Http\PilotWeb::class,'webhook'])->whereUuid('bot')->middleware('throttle:30,1');
    Route::middleware('web')->group(function(){
@@ -18,13 +18,13 @@ return Application::configure(basePath: dirname(__DIR__))
     Route::get('/admin/legacy-shadow',[\App\Http\PilotLegacyShadow::class,'page'])->middleware('throttle:20,1');
     Route::post('/pilot/legacy-shadow/lookup',[\App\Http\PilotLegacyShadow::class,'lookup'])->middleware('throttle:15,1');
     Route::get('/admin/operasional',[\App\Http\PilotAdminOperations::class,'page'])->middleware('throttle:30,1');
-    Route::post('/pilot/operasional/action',[\App\Http\PilotAdminOperations::class,'action'])->middleware('throttle:20,1');
+    Route::post('/pilot/operasional/action',[\App\Http\PilotAdminOperations::class,'action'])->middleware('throttle:20,1,ops-action');
     Route::get('/admin/demo-member',[\App\Http\PilotMemberLibrary::class,'demo'])->middleware('throttle:30,1')->name('bp.pilot.demo');
     Route::post('/pilot/demo-member/run',[\App\Http\PilotMemberLibrary::class,'run'])->middleware('throttle:6,1')->name('bp.pilot.demo.run');
     Route::get('/akses',[\App\Http\PilotMemberLibrary::class,'page'])->middleware('throttle:30,1')->name('bp.pilot.library');
-    Route::post('/pilot/library/redeem',[\App\Http\PilotMemberLibrary::class,'redeem'])->middleware('throttle:8,1');
-    Route::get('/pilot/library/data',[\App\Http\PilotMemberLibrary::class,'data'])->middleware('throttle:20,1');
-    Route::get('/pilot/library/image/{episode}',[\App\Http\PilotMemberLibrary::class,'image'])->whereNumber('episode')->middleware('throttle:480,1');
+    Route::post('/pilot/library/redeem',[\App\Http\PilotMemberLibrary::class,'redeem'])->middleware('throttle:8,1,library-redeem');
+    Route::get('/pilot/library/data',[\App\Http\PilotMemberLibrary::class,'data'])->middleware('throttle:20,1,library-data');
+    Route::get('/pilot/library/image/{episode}',[\App\Http\PilotMemberLibrary::class,'image'])->whereNumber('episode')->middleware('throttle:480,1,library-media');
     Route::post('/pilot/library/close',[\App\Http\PilotMemberLibrary::class,'close'])->middleware('throttle:10,1');
     Route::get('/admin/migrasi-member',[\App\Http\PilotWeb::class,'migration'])->middleware('throttle:30,1')->name('bp.pilot.migration');
     Route::post('/pilot/migration/lookup',[\App\Http\PilotWeb::class,'migrationLookup'])->middleware('throttle:20,1');
