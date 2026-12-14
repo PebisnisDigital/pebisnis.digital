@@ -22,11 +22,15 @@ try{
  $selectedRendered=false;$unknownDenied=false;
  if(($in['ok']??false)&&!empty($in['threads'][0]['id'])){
   $request=req($s);$request->query->set('thread',$in['threads'][0]['id']);
-  $render=$realCs->page($request)->render();$selectedRendered=str_contains($render,'tg-chat-history')&&str_contains($render,'tg-bubble');
+  $render=$realCs->page($request)->render();$selectedRendered=str_contains($render,'tg-chat-history')&&str_contains($render,'tg-bubble')&&str_contains($render,'Belum dibaca')&&str_contains($render,'Belum dibalas')&&str_contains($render,'cs-read-status.js');
   $deny=\App\Http\OriginalCs::call(['action'=>'reply','thread'=>'00000000-0000-0000-0000-000000000000','request_id'=>(string)\Illuminate\Support\Str::uuid(),'body'=>'Negative recipient test']);
   $unknownDenied=($deny['error']??null)==='RECIPIENT_UNAVAILABLE';
  }
  echo 'BP_REAL_CS_STATUS '.json_encode(['inbox_ok'=>($in['ok']??false)===true,'threads'=>count($in['threads']??[]),'inbox_error'=>$diag($in['error']??null),'db_code'=>$diag($in['db_code']??null),'identity_verified'=>($h['telegram_identity_verified']??false)===true,'health_error'=>$diag($h['error']??null),'selected_rendered'=>$selectedRendered,'unknown_recipient_denied'=>$unknownDenied,'actual_sent'=>0])."\n";
+ try{$realCs->markRead(req($anon,'POST',[]));throw new RuntimeException('anonymous CS read mark accepted');}catch(HttpExceptionInterface $e){ck($e->getStatusCode()===403,'anonymous CS read mark denied');}
+ $readDeny=\App\Http\OriginalCs::call(['action'=>'mark_read','thread'=>'00000000-0000-0000-0000-000000000000','source'=>'00000000-0000-0000-0000-000000000000']);
+ $readCounts=($in['ok']??false)===true&&count(array_filter($in['threads']??[],fn($t)=>array_key_exists('unread',$t)&&array_key_exists('needs_reply',$t)))===count($in['threads']??[]);
+ echo 'BP_CS_READ_STATUS '.json_encode(['status_fields'=>$readCounts,'unknown_source_denied'=>($readDeny['error']??'')==='SOURCE_NOT_FOUND','actual_marked'=>0])."\n";
  $ops=\App\Http\FastWeb::call(['action'=>'admin_snapshot','page'=>1]);
  echo 'BP_ADMIN_LIVE_SNAPSHOT '.json_encode(['ok'=>($ops['ok']??false)===true,'members'=>$ops['members']??null,'rows'=>count($ops['rows']??[]),'error'=>$diag($ops['error']??null)])."\n";
 

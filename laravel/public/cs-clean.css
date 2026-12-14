@@ -44,3 +44,18 @@
 @media(max-width:760px){.tg-chat-window{grid-template-columns:1fr;height:clamp(500px,calc(100dvh - 155px),740px);min-height:500px}.tg-has-thread .tg-inbox,.tg-no-thread .tg-conversation{display:none}.tg-inbox{border-right:0!important}.clean-admin .tg-mobile-back{display:inline-block}.tg-chat-header{padding:11px}.tg-chat-history{padding:14px}.tg-bubble{max-width:90%}.tg-composer{padding:8px 10px}.tg-thread-list{flex:1}.tg-chat-window{border-radius:14px}}
 
 .clean-admin .tg-inbox-head{display:flex;align-items:center;justify-content:space-between;gap:8px}.clean-admin .tg-inbox{position:static;border-radius:0;padding:0;max-height:none;min-height:0}.tg-bubble .message-text{white-space:pre-wrap;overflow-wrap:anywhere}
+
+/* Operational inbox read and reply states */
+.tg-inbox-tabs{display:flex;flex-wrap:wrap;gap:5px;padding:10px;border-bottom:1px solid var(--tg-line)}
+.clean-admin .tg-inbox-tabs a{display:flex;gap:5px;align-items:center;border-radius:999px;padding:6px 9px;font-size:11px;color:#526478;background:#edf2f7;text-decoration:none;line-height:1.3}
+.clean-admin .tg-inbox-tabs a[aria-current=page]{background:#347db2;color:white;font-weight:700}
+.tg-inbox-tabs a span{font-weight:700;font-variant-numeric:tabular-nums}
+.clean-admin .tg-thread.tg-is-unread{background:#edf6ff}
+.clean-admin .tg-thread.tg-is-unread.tg-active{background:#dcecfb}
+.tg-is-unread .tg-thread-info strong,.tg-is-unread .tg-thread-info small{font-weight:750;color:#224b70}
+.tg-unread-badge{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 5px;border-radius:20px;background:#287bb7;color:white;font-weight:750}
+.tg-unread-badge[hidden]{display:none}
+.tg-pending-label{color:#a45d08!important;font-weight:700}.tg-replied-label{color:#238053!important;font-weight:700}
+.tg-read-form{display:flex;align-items:center;gap:8px;padding:6px 12px;background:#f8fbff;border-bottom:1px solid var(--tg-line);margin:0}
+.clean-admin .tg-read-form button{padding:5px 9px;font-size:11px;min-height:26px;background:#e3effa;color:#285d85;border:0;border-radius:6px}
+.tg-read-form small{font-size:11px;color:#53697b}

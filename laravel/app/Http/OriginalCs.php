@@ -17,22 +17,30 @@ final class OriginalCs{
  public function page(Request $r){
   if(!PilotWeb::isSignedIn($r)){$r->session()->put('bp_cs_after_login',true);$r->session()->forget(['bp_transfer_after_login','bp_checkout_after_login']);return redirect('/admin');}
   PilotWeb::bridgePrincipal($r);
-  $data=$r->validate(['thread'=>'nullable|uuid']);$thread=$data['thread']??null;
+  $data=$r->validate(['thread'=>'nullable|uuid','filter'=>'nullable|in:all,unread,read,pending,replied']);$thread=$data['thread']??null;$filter=$data['filter']??'all';
   $inbox=self::call(['action'=>'inbox','thread'=>$thread]);
   $health=self::call(['action'=>'health']);
   $inbox['reply_ready']=($health['ok']??false)&&($health['telegram_identity_verified']??false);
-  return view('business.original-cs',['inbox'=>$inbox,'requestId'=>(string)Str::uuid()]);
+  return view('business.original-cs',['inbox'=>$inbox,'requestId'=>(string)Str::uuid(),'filter'=>$filter]);
+ }
+ public function markRead(Request $r){
+  PilotWeb::bridgePrincipal($r);
+  $d=$r->validate(['thread'=>'required|uuid','source'=>'required|uuid','filter'=>'nullable|in:all,unread,read,pending,replied']);
+  $result=self::call(['action'=>'mark_read','thread'=>$d['thread'],'source'=>$d['source']]);
+  $ok=($result['ok']??false)===true;
+  if($r->expectsJson())return response()->json(['ok'=>$ok,'unread'=>$ok?(int)($result['unread']??0):null],$ok?200:503)->header('Cache-Control','no-store');
+  return redirect('/admin/cs?'.http_build_query(['thread'=>$d['thread'],'filter'=>$d['filter']??'all']))->with('notice',$ok?'Percakapan ditandai sudah dibaca.':'Status baca belum tersimpan. Silakan coba lagi.');
  }
  public function reply(Request $r){
   PilotWeb::bridgePrincipal($r);
-  $d=$r->validate(['thread'=>'required|uuid','request_id'=>'required|uuid','body'=>'required|string|max:4096']);
-  $result=self::call(['action'=>'reply']+$d);
+  $d=$r->validate(['thread'=>'required|uuid','request_id'=>'required|uuid','body'=>'required|string|max:4096','filter'=>'nullable|in:all,unread,read,pending,replied']);
+  $result=self::call(['action'=>'reply','thread'=>$d['thread'],'request_id'=>$d['request_id'],'body'=>$d['body']]);
   $msg=match($result['state']??''){
     'SENT'=>'Balasan berhasil diterima Telegram.',
     'FAILED'=>'Telegram menolak balasan. Periksa riwayat.',
     'UNKNOWN','PENDING'=>'Status pengiriman belum pasti. Jangan kirim ulang sebelum memeriksa Telegram.',
     default=>'Balasan belum terkonfirmasi. Periksa riwayat dan Telegram sebelum mencoba lagi.'
   };
-  return redirect('/admin/cs?thread='.$d['thread'])->with('notice',$msg);
+  return redirect('/admin/cs?'.http_build_query(['thread'=>$d['thread'],'filter'=>$d['filter']??'all']))->with('notice',$msg);
  }
 }

@@ -44,6 +44,12 @@ Deno.serve(async req=>{
    try{await botIdentity(conn);}catch(e){return json(200,{...read,bot:"pebisnis_digital_bot",telegram_identity_verified:false,error:botError(e)});}
    return json(200,{...read,bot:"pebisnis_digital_bot",telegram_identity_verified:true});
   }
+  if(action==="mark_read"){
+   if(typeof input.thread!=="string"||!uuid.test(input.thread)||typeof input.source!=="string"||!uuid.test(input.source))return json(422,{error:"INVALID_READ"});
+   const {data,error}=await db.rpc("bp_cs_mark_read",{p_connection:conn.id,p_thread:input.thread,p_source:input.source});
+   if(error)return json(503,{error:"READ_STATUS_UNAVAILABLE"});
+   return json(data?.ok?200:404,data??{ok:false,error:"READ_STATUS_UNAVAILABLE"});
+  }
   if(action!=="reply")return json(400,{error:"ACTION"});
   if(typeof input.thread!=="string"||!uuid.test(input.thread)||typeof input.request_id!=="string"||!uuid.test(input.request_id)||typeof input.body!=="string"||input.body.trim().length===0||input.body.length>4096)return json(422,{error:"INVALID_REPLY"});
   const body=input.body.trim();

@@ -13,6 +13,7 @@ return Application::configure(basePath: dirname(__DIR__))
     Route::get('/',[\App\Http\ReleaseLanding::class,'page'])->name('bp.pilot.release');
     Route::get('/admin',[\App\Http\PilotWeb::class,'page']);
     Route::get('/admin/cs',[\App\Http\OriginalCs::class,'page'])->middleware('throttle:60,1')->name('bp.pilot.original-cs');
+    Route::post('/admin/cs/read',[\App\Http\OriginalCs::class,'markRead'])->middleware('throttle:60,1')->name('bp.pilot.original-cs.read');
     Route::post('/admin/cs/reply',[\App\Http\OriginalCs::class,'reply'])->middleware('throttle:20,1')->name('bp.pilot.original-cs.reply');
     Route::match(['GET','POST'],'/admin/modul/{path?}',[\App\Http\SuperadminGateway::class,'page'])->where('path','[a-zA-Z0-9/-]+')->middleware('throttle:120,1,superadmin-gateway')->name('bp.pilot.gateway')->block(30,10);
     Route::post('/activate',[\App\Http\PilotWeb::class,'activate'])->middleware('throttle:5,1');
