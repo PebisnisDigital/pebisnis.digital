@@ -1729,7 +1729,7 @@ async function processTelegramUpdate(job: Record<string, unknown>, controls: Eme
   if (callback?.id) await telegramCall<true>(token, "answerCallbackQuery", { callback_query_id: callback.id });
   if (!delivery.shouldSend) return;
 
-  if(dailyAction){await fastDailyCommand(dailyAction,workspaceId,userId,chat.id,delivery.id,token);return;}
+  if(dailyAction){await fastDailyCommand(dailyAction,workspaceId,userId,chat.id,delivery.id,token,update.message?.text??"");return;}
 
   if (libraryRequested) {
     const {data: orders,error: orderError}=await supabase.from("purchase_orders")
@@ -2608,12 +2608,13 @@ async function recordRun(workerId: string, leased: number, succeeded: number, fa
 // Private daily materials, isolated from existing group/channel and payment jobs.
 // HOLD by default. Only explicit consent enables a private subscription.
 type DailyMode = "HOLD" | "ENROLL" | "LIVE";
-type DailyAction = "welcome" | "subscribe" | "stop";
+type DailyAction = "welcome" | "subscribe" | "stop" | "canary";
 function fastDailyAction(text:string|undefined,callback:string|null):DailyAction|null {
  const t=text?.trim()??"";
+ if(/^\/start(?:@[A-Za-z0-9_]+)? fasttest_[a-f0-9]{32}$/i.test(t))return "canary";
  if(/^\/start(?:@[A-Za-z0-9_]+)? fastdaily$/i.test(t))return "welcome";
  if(callback==="daily:subscribe"||/^\/materi(?:@[A-Za-z0-9_]+)?$/i.test(t))return "subscribe";
- if(callback==="daily:stop"||/^\/(?:stopmateri|stop)(?:@[A-Za-z0-9_]+)?$/i.test(t))return "stop";
+ if(callback==="daily:stop"||/^\/stopmateri(?:@[A-Za-z0-9_]+)?$/i.test(t))return "stop";
  return null;
 }
 async function fastDailyMode():Promise<DailyMode>{
@@ -2637,7 +2638,21 @@ function fastDailyTomorrow(now=new Date()):string{
  d.setUTCDate(d.getUTCDate()+1);d.setUTCHours(6,0,0,0);
  return new Date(d.getTime()-7*3600000).toISOString();
 }
-async function fastDailyCommand(action:DailyAction,workspaceId:string,userId:string,chatId:number,deliveryId:string,token:string){
+async function fastDailyCanaryUser():Promise<string|null>{
+ const {data,error}=await supabase.from("bp_fast_daily_config").select("mode,canary_user_id,canary_expires_at").eq("id",true).maybeSingle();
+ return !error&&data?.mode==="ENROLL"&&data.canary_user_id&&Date.parse(data.canary_expires_at)>Date.now()?data.canary_user_id:null;
+}
+async function fastDailyClaimCanary(userId:string,raw:string):Promise<boolean>{
+ const match=raw.trim().match(/^\/start(?:@[A-Za-z0-9_]+)? fasttest_([a-f0-9]{32})$/i);
+ if(!match)return false;
+ const hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(match[1].toLowerCase())))).map(x=>x.toString(16).padStart(2,"0")).join("");
+ const {data,error}=await supabase.from("bp_fast_daily_config").update({canary_user_id:userId}).eq("id",true).eq("mode","ENROLL").eq("canary_hash",hash).gt("canary_expires_at",new Date().toISOString()).is("canary_user_id",null).select("canary_user_id").maybeSingle();
+ if(error)throw Error("DAILY_CANARY_CLAIM");
+ if(data?.canary_user_id===userId)return true;
+ const prior=await supabase.from("bp_fast_daily_config").select("canary_user_id").eq("id",true).eq("mode","ENROLL").eq("canary_hash",hash).gt("canary_expires_at",new Date().toISOString()).eq("canary_user_id",userId).maybeSingle();
+ return !prior.error&&prior.data?.canary_user_id===userId;
+}
+async function fastDailyCommand(action:DailyAction,workspaceId:string,userId:string,chatId:number,deliveryId:string,token:string,raw:string){
  const member=await fastDailyMember(workspaceId,userId,chatId);
  if(!member){await sendReservedText(token,chatId,deliveryId,"Akun belum dapat menerima materi.");return;}
  const mode=await fastDailyMode();
@@ -2650,6 +2665,19 @@ async function fastDailyCommand(action:DailyAction,workspaceId:string,userId:str
   body="Materi privat sedang disiapkan. Belum ada pengiriman otomatis.";
  }else if(await fastDailyPaid(workspaceId,userId)){
   body="Kamu sudah memiliki akses lengkap. Tidak perlu membeli ulang. Ketik AKSES untuk membuka materi pembeli lama.";
+ }else if(action==="canary"){
+  if(mode!=="ENROLL"||!await fastDailyClaimCanary(userId,raw)){
+   body="Undangan pengujian tidak berlaku. Hubungi admin.";
+  }else{
+   const existing=await supabase.from("bp_fast_daily_subscriptions").select("state,next_episode").eq("user_id",userId).eq("workspace_id",workspaceId).maybeSingle();
+   if(existing.error)throw Error("DAILY_CANARY_READ");
+   if(!existing.data){
+    const added=await supabase.from("bp_fast_daily_subscriptions").insert({workspace_id:workspaceId,user_id:userId,chat_id:chatId,state:"ACTIVE",next_episode:1,next_at:new Date().toISOString(),consented_at:new Date().toISOString()});
+    if(added.error&&added.error.code!=="23505")throw Error("DAILY_CANARY_ENROLL");
+   }
+   body="Uji satu episode aktif. Materi 001 akan dikirim ke chat ini saja dan dijadwalkan dihapus setelah 24 jam. Tidak ada pembayaran. Ketik /stopmateri untuk berhenti.";
+   buttons={inline_keyboard:[[{text:"Berhenti Uji",callback_data:"daily:stop"}]]};
+  }
  }else if(action==="welcome"){
   body="Selamat datang di Pebisnis Digital! Aktifkan langganan gratis jika ingin menerima satu episode per hari melalui chat ini. Materi akan dihapus setelah 24 jam. Kamu bisa berhenti kapan saja dengan /stopmateri.";
   buttons={inline_keyboard:[[{text:"Aktifkan Materi Harian",callback_data:"daily:subscribe"}]]};
@@ -2699,8 +2727,12 @@ async function fastDailyTick(controls:EmergencyControls){
  const runtime=await getRuntimeConfiguration();
  if(!runtime.bot_token||runtime.bot_username?.toLowerCase()!=="pebisnis_digital_bot")return;
  await fastDailyDelete(runtime.bot_token);
- if(mode!=="LIVE"||!controls.free_claim_enabled)return;
- const due=await supabase.from("bp_fast_daily_subscriptions").select("user_id,workspace_id,chat_id,next_episode").eq("state","ACTIVE").lte("next_at",new Date().toISOString()).lt("next_episode",366).order("next_at").limit(1);
+ if(!controls.free_claim_enabled)return;
+ const canary=mode==="ENROLL"?await fastDailyCanaryUser():null;
+ if(mode!=="LIVE"&&!canary)return;
+ let query=supabase.from("bp_fast_daily_subscriptions").select("user_id,workspace_id,chat_id,next_episode").eq("state","ACTIVE").lte("next_at",new Date().toISOString()).lt("next_episode",366);
+ if(canary)query=query.eq("user_id",canary).eq("next_episode",1);
+ const due=await query.order("next_at").limit(1);
  if(due.error)throw Error("DAILY_DUE_READ");
  for(const sub of due.data??[]){
   const uid=sub.user_id,wid=sub.workspace_id,chat=Number(sub.chat_id),episode=Number(sub.next_episode);
@@ -2732,7 +2764,7 @@ async function fastDailyTick(controls:EmergencyControls){
   const id=res.data.id,ids:number[]=[];let deleteAt:string|null=null;
   async function stillAllowed(){
    const [s,m,p,modeNow]=await Promise.all([supabase.from("bp_fast_daily_subscriptions").select("state,next_episode").eq("workspace_id",wid).eq("user_id",uid).maybeSingle(),fastDailyMember(wid,uid,chat),fastDailyPaid(wid,uid),fastDailyMode()]);
-   if(s.error||s.data?.state!=="ACTIVE"||s.data.next_episode!==episode||!m||p||modeNow!=="LIVE")throw Error("DAILY_CONSENT_HOLD");
+   if(s.error||s.data?.state!=="ACTIVE"||s.data.next_episode!==episode||!m||p||!(modeNow==="LIVE"||modeNow==="ENROLL"&&episode===1&&await fastDailyCanaryUser()===uid))throw Error("DAILY_CONSENT_HOLD");
   }
   async function remember(messageId:number){
    if(!Number.isSafeInteger(messageId)||messageId<=0)throw Error("DAILY_ACK_INVALID");
@@ -2747,7 +2779,7 @@ async function fastDailyTick(controls:EmergencyControls){
    await stillAllowed();const notice=await telegramFormattedCall<SentMessage>(runtime.bot_token,"sendMessage",{chat_id:chat,text:"Materi ini akan terhapus setelah 24 jam. Ketik /stopmateri untuk menghentikan langganan."});await remember(notice.message_id);
    const sent=await supabase.from("bp_fast_daily_deliveries").update({state:"SENT",sent_at:new Date().toISOString()}).eq("id",id).eq("state","RESERVED");
    if(sent.error)throw Error("DAILY_SEND_FINISH");
-   const advance=await supabase.from("bp_fast_daily_subscriptions").update({next_episode:episode+1,next_at:fastDailyTomorrow(),state:episode===365?"COMPLETE":"ACTIVE",updated_at:new Date().toISOString()}).eq("user_id",uid).eq("workspace_id",wid).eq("state","ACTIVE").eq("next_episode",episode);
+   const advance=await supabase.from("bp_fast_daily_subscriptions").update({next_episode:episode+1,next_at:fastDailyTomorrow(),state:canary?"PAUSED":episode===365?"COMPLETE":"ACTIVE",updated_at:new Date().toISOString()}).eq("user_id",uid).eq("workspace_id",wid).eq("state","ACTIVE").eq("next_episode",episode);
    if(advance.error)throw Error("DAILY_ADVANCE");
   }catch(e){
    // Never replay an ambiguous or partial send. Known acknowledgements still have expiry.
