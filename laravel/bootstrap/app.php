@@ -6,6 +6,7 @@ use Illuminate\Support\Facades\Route;
 return Application::configure(basePath: dirname(__DIR__))
  ->withRouting(using: static function():void{
   if(getenv('BP_PILOT_APP')==='1'&&getenv('APP_ENV')==='business-pilot'){
+   Route::post('/pilot/mock-webhook/{provider}',[\App\Http\PilotMockWebhook::class,'receive'])->whereIn('provider',['telegram','qris'])->middleware('throttle:30,1');
    Route::get('/up',[\App\Http\PilotWeb::class,'health']);
    Route::post('/pilot/webhook/{bot}',[\App\Http\PilotWeb::class,'webhook'])->whereUuid('bot')->middleware('throttle:30,1');
    Route::middleware('web')->group(function(){

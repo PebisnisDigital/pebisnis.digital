@@ -19,6 +19,63 @@ final class BotParityEngine{
   if(!$this->outer)$this->db->exec('BEGIN IMMEDIATE');
   try{$s=json_decode($this->db->query('SELECT body FROM state WHERE id=1')->fetchColumn(),true,32,JSON_THROW_ON_ERROR);$r=$fn($s);$q=$this->db->prepare('UPDATE state SET body=? WHERE id=1');$q->execute([json_encode($s,JSON_THROW_ON_ERROR)]);if(!$this->outer)$this->db->exec('COMMIT');return $r;}catch(\Throwable $e){if(!$this->outer)$this->db->exec('ROLLBACK');throw $e;}
  }
+ private function queueMock(array &$s,int $id,int $uid,string $kind,array $body=[],string $fault='none'):void{
+  if(count($s['mock_outbox']??[])>=10000)throw new \RuntimeException('OUTBOX_CAP_HOLD');
+  $s['mock_outbox'][$id]=['id'=>$id,'uid'=>$uid,'kind'=>$kind,'episode'=>$body['episode']??null,'daily'=>$body['daily']??false,'generation'=>$s['generation']??1,'status'=>'QUEUED','attempts'=>0,'due'=>0,'transport'=>'MOCK','fault'=>$fault,'result'=>null];
+ }
+ private function cancelMock(array &$s,string $reason):void{foreach($s['mock_outbox']??[] as $id=>$row)if(in_array($row['status'],['QUEUED','RETRY'],true)){$s['mock_outbox'][$id]['status']='HOLD';$s['mock_outbox'][$id]['result']=$reason;}}
+ public function mockProbe(string $fault):void{
+  if(PHP_SAPI!=='cli'||!in_array($fault,['retry_once','retry_always','ambiguous','permanent'],true))throw new \RuntimeException('PROBE_ONLY');
+  $this->tx(function(array &$s)use($fault){$this->queueMock($s,++$s['seq'],self::FIXTURE_MIN,'TEST_PROBE',[],$fault);});
+ }
+ public function mockWebhook(array $v):array{
+  $key=$v['event_key'];$nonce=substr(hash('sha256','mockhook|'.$key),0,32);$s=$this->state();$seen=$s['mock_ingress'][$key]??null;
+  if($seen!==null)return ['result'=>hash_equals($seen,$v['digest'])?'DUPLICATE_WEBHOOK':'WEBHOOK_CONFLICT'];
+  return $this->runtimeAction($nonce,'mock_webhook',function(BotParityEngine $e)use($v,$key){
+   $s=$e->state();if($s['stop'])return ['result'=>'EMERGENCY_HOLD'];
+   if(count($s['mock_ingress']??[])>=1000)return ['result'=>'INGRESS_CAP_HOLD'];
+   $d=$v['data'];
+   if($v['provider']==='telegram'){
+    $uk='telegram-update:'.$d['update_id'];$prior=$s['mock_ingress'][$uk]??null;
+    if($prior!==null)return ['result'=>hash_equals($prior,$v['digest'])?'DUPLICATE_WEBHOOK':'WEBHOOK_CONFLICT'];
+    $r=$e->ingest($d);
+    $uid=$d['message']['from']['id'];$e->recordBotOutcome($uid,$r['result']);
+    $e->tx(function(array &$s)use($uk,$v){$s['mock_ingress'][$uk]=$v['digest'];});
+   }else{$r=$e->mockQris($d['order'],$d['amount'],$d['status'],hash_hmac('sha256',$d['order'].'|'.$d['amount'].'|'.$d['status'],$e->signing));}
+   $e->tx(function(array &$s)use($key,$v){$s['mock_ingress'][$key]=$v['digest'];});return ['result'=>$r['result']];
+  });
+ }
+ public function transportTick(int $now,bool $schedule=false):array{
+  if($this->outer)throw new \RuntimeException('TICK_NESTED');
+  $this->db->exec('BEGIN IMMEDIATE');$this->outer=true;
+  try{
+   $s=$this->state();$scheduled=0;$slot=intdiv($now,60);
+   if($schedule&&!$s['stop']&&($s['mock_scheduler_slot']??-1)<$slot&&count($s['mock_outbox']??[])<9500){
+    $this->advance(60);$r=$this->tickRuntime();$scheduled=$r['sent']??0;
+    $this->tx(function(array &$s)use($slot,$now){$s['mock_scheduler_slot']=$slot;$s['mock_scheduler_at']=gmdate(DATE_ATOM,$now);});
+   }
+   $r=$this->tx(function(array &$s)use($now,$scheduled){
+    $done=0;$retried=0;$dead=0;$held=0;
+    if(!$s['stop'])foreach($s['mock_outbox']??[] as $id=>$row){
+     if($done+$retried+$dead+$held>=50)break;
+     if(!in_array($row['status'],['QUEUED','RETRY'],true)||$row['due']>$now)continue;
+     $m=$s['members'][$row['uid']]??null;$kind=$row['kind'];
+     $eligible=$row['generation']===($s['generation']??1)&&$m&&$m['status']!=='BLOCKED';
+     if(in_array($kind,['EPISODE_PHOTO','EPISODE_TEXT'],true)){$delivery=$s['deliveries'][$row['uid'].':'.$row['episode']]??null;$eligible=$eligible&&$m['status']==='ACTIVE'&&!$m['paid']&&(!$row['daily']||$m['daily'])&&($delivery['state']??null)==='SENT'&&($delivery['expires']??0)>$s['clock'];}
+     if(in_array($kind,['BROADCAST','FOLLOWUP'],true))$eligible=$eligible&&$m['status']==='ACTIVE'&&$m['marketing']&&($kind!=='FOLLOWUP'||!$m['paid']);
+     if(!$eligible){$row['status']='HOLD';$row['result']='ELIGIBILITY_CHANGED';$held++;}
+     else{$row['attempts']++;$result=MockTransport::deliver($row);$row['result']=$result;
+      if($result==='ACK'){$row['status']='ACKED';$done++;}
+      elseif($result==='RETRYABLE_PRE_SEND'&&$row['attempts']<3){$row['status']='RETRY';$row['due']=$now+60*(2**($row['attempts']-1));$retried++;}
+      else{$row['status']='DEAD';$dead++;}
+     }
+     $s['mock_outbox'][$id]=$row;
+    }
+    $s['mock_worker_at']=gmdate(DATE_ATOM,$now);
+    return ['result'=>$s['stop']?'EMERGENCY_HOLD':'MOCK_TICK','scheduled'=>$scheduled,'acked'=>$done,'retry'=>$retried,'dead'=>$dead,'held'=>$held,'queue'=>array_count_values(array_column($s['mock_outbox']??[],'status')),'actual_sent'=>0,'actual_payments'=>0];
+   });$this->db->exec('COMMIT');return $r;
+  }catch(\Throwable $e){$this->db->exec('ROLLBACK');throw $e;}finally{$this->outer=false;}
+ }
  public function runtimeAction(string $nonce,string $action,callable $fn):array{
   if($this->outer||!preg_match('/^[a-f0-9]{32}$/D',$nonce)||!preg_match('/^[a-z_]{1,32}$/D',$action))throw new \InvalidArgumentException('RUNTIME_ACTION');
   $this->db->exec('BEGIN IMMEDIATE');$this->outer=true;
@@ -46,11 +103,11 @@ final class BotParityEngine{
  public function rollbackRuntime():array{return $this->tx(function(array &$s){
   $p=$s['runtime_checkpoint']??null;if(!is_array($p)||!is_array($p['body']??null)||!hash_equals((string)($p['sha']??''),hash('sha256',json_encode($p['body'],JSON_THROW_ON_ERROR))))return ['result'=>'CHECKPOINT_UNAVAILABLE'];
   foreach($p['body'] as $k=>$v)$s[$k]=$v;
-  $s['links']=[];$s['stop']=true;$s['generation']=($s['generation']??1)+1;
+  $this->cancelMock($s,'ROLLBACK_NO_REPLAY');$s['links']=[];$s['stop']=true;$s['generation']=($s['generation']??1)+1;
   return ['result'=>'ROLLBACK_HOLD'];
  });}
  public function resetRuntime():array{return $this->tx(function(array &$s){
-  if(!$s['stop'])return ['result'=>'STOP_REQUIRED'];
+  if(!$s['stop'])return ['result'=>'STOP_REQUIRED'];$this->cancelMock($s,'RESET_NO_REPLAY');
   foreach(['members','updates','orders','links','deliveries','threads','published','inbox','operator_nonces'] as $k)$s[$k]=[];
   unset($s['runtime_checkpoint']);$s['clock']=1700000000;$s['generation']=($s['generation']??1)+1;$s['stop']=false;
   return ['result'=>'NEW_FIXTURE_GENERATION'];
@@ -68,7 +125,9 @@ final class BotParityEngine{
  }
  private function emit(array &$s,string $id,string $kind,array $body=[]):array{
   self::uid((int)$id);if($s['stop'])return ['result'=>'EMERGENCY_HOLD'];
-  $e=['id'=>++$s['seq'],'uid'=>$id,'kind'=>$kind,'body'=>$body,'at'=>$s['clock'],'transport'=>'SIMULATED'];$s['events'][]=$e;return ['result'=>$kind,'event'=>$e['id']]+$body;
+  $e=['id'=>++$s['seq'],'uid'=>$id,'kind'=>$kind,'body'=>$body,'at'=>$s['clock'],'transport'=>'SIMULATED'];$s['events'][]=$e;
+  $this->queueMock($s,$e['id'],(int)$id,$kind,$body);
+  return ['result'=>$kind,'event'=>$e['id']]+$body;
  }
  private function activeOrder(array $s,string $uid):?string{foreach($s['orders'] as $id=>$o)if($o['uid']===$uid&&in_array($o['status'],['PENDING_PAYMENT','PENDING_VERIFICATION'],true))return $id;return null;}
  private function issue(array &$s,string $uid):array{
@@ -81,7 +140,7 @@ final class BotParityEngine{
   $m=&$s['members'][$uid];if($s['stop']||$m['status']!=='ACTIVE'||$m['paid']||!$m['membership']||($daily&&!$m['daily']))return ['result'=>'HOLD'];
   $key=$uid.':'.$ep;if($ep<1||$ep>365||in_array($ep,$m['claimed'],true)||isset($s['deliveries'][$key]))return ['result'=>'DUPLICATE_OR_INVALID'];
   if($uncertain){$s['deliveries'][$key]=['uid'=>$uid,'episode'=>$ep,'state'=>'UNCERTAIN','expires'=>null,'parts'=>0];return ['result'=>'UNCERTAIN_NO_RETRY'];}
-  $row=$this->catalog[$ep];$parts=count($row['parts']);$this->emit($s,$uid,'EPISODE_PHOTO',['episode'=>$ep,'media_sha256'=>$row['media_sha256']]);foreach($row['parts'] as $part){foreach(mb_str_split($part,3500) as $chunk)$this->emit($s,$uid,'EPISODE_TEXT',['episode'=>$ep,'text'=>$chunk]);}
+  $row=$this->catalog[$ep];$parts=count($row['parts']);$this->emit($s,$uid,'EPISODE_PHOTO',['episode'=>$ep,'media_sha256'=>$row['media_sha256'],'daily'=>$daily]);foreach($row['parts'] as $part){foreach(mb_str_split($part,3500) as $chunk)$this->emit($s,$uid,'EPISODE_TEXT',['episode'=>$ep,'text'=>$chunk,'daily'=>$daily]);}
   $s['deliveries'][$key]=['uid'=>$uid,'episode'=>$ep,'state'=>'SENT','expires'=>$s['clock']+86400,'parts'=>$parts];$m['claimed'][]=$ep;
   if($m['last']!==null){while(in_array($m['last']+1,$m['claimed'],true))$m['last']++;}$m['next']=$s['clock']+86400;
   return ['result'=>'EPISODE_SENT_SIMULATED','episode'=>$ep,'parts'=>$parts];
@@ -180,5 +239,5 @@ final class BotParityEngine{
    return ['result'=>'INVALID_ACTION'];
   });
  }
- public function stop():void{$this->tx(function(array &$s){$s['stop']=true;});}
+ public function stop():void{$this->tx(function(array &$s){$this->cancelMock($s,'EMERGENCY_NO_REPLAY');$s['stop']=true;});}
 }

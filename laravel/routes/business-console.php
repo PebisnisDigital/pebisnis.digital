@@ -42,3 +42,8 @@ Artisan::command('business:pilot-worker',function(){
  if(!flock($fp,LOCK_EX|LOCK_NB)){fclose($fp);return 0;}
  try{$import=\App\Support\Business\PilotS3Import::tick();$this->line('BP_SOURCE_IMPORT '.json_encode($import,JSON_THROW_ON_ERROR));$legacy=(new \App\Support\Business\LegacyMemberRegistry('/pilot-private/legacy-members'))->status();$this->line('BP_LEGACY_REGISTRY '.json_encode(['state'=>$legacy['state'],'counts'=>$legacy['counts']],JSON_THROW_ON_ERROR));$this->line('BP_PILOT_WORKER '.json_encode(\App\Support\Business\PilotApp::tick(),JSON_THROW_ON_ERROR));return 0;}catch(\Throwable){$this->error('BP_PILOT_WORKER_FAIL');return 1;}finally{flock($fp,LOCK_UN);fclose($fp);}
 });
+
+Artisan::command('business:mock-transport-worker',function(){
+ if(getenv('BP_PILOT_WORKER')!=='1')return 1;
+ try{$this->line('BP_MOCK_TRANSPORT_TICK '.json_encode(\App\Support\Business\MockTransportWorker::run(),JSON_THROW_ON_ERROR));return 0;}catch(\Throwable){$this->error('BP_MOCK_TRANSPORT_HOLD');return 1;}
+})->purpose('Automatic isolated synthetic scheduler and outbox; no external transport');

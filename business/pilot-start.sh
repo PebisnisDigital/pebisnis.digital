@@ -30,10 +30,11 @@ su -s /bin/sh www-data -c 'php /opt/pebisnis-business/pilot-member-library-test.
 su -s /bin/sh www-data -c 'php /opt/pebisnis-business/pilot-admin-ops-test.php'
 su -s /bin/sh www-data -c 'php /opt/pebisnis-business/pilot-runtime-test.php'
 su -s /bin/sh www-data -c 'php /opt/pebisnis-business/pilot-shadow-audit.php'
+su -s /bin/sh www-data -c 'php /opt/pebisnis-business/pilot-transport-test.php'
 # PHP Apache requires prefork; enforce a single MPM before starting the worker.
 a2dismod mpm_event mpm_worker >/dev/null 2>&1 || true
 a2enmod mpm_prefork >/dev/null 2>&1
 apache2ctl configtest
 # One worker, a private on-disk lock prevents overlap; a dry-run unless explicitly enabled.
-(while true; do su -s /bin/sh www-data -c 'php /var/www/html/artisan business:pilot-worker' || true; sleep 60; done) &
+(while true; do su -s /bin/sh www-data -c 'php /var/www/html/artisan business:pilot-worker' || true; su -s /bin/sh www-data -c 'php /var/www/html/artisan business:mock-transport-worker' || true; sleep 60; done) &
 exec apache2-foreground
