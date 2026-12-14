@@ -11,7 +11,14 @@ return Application::configure(basePath: dirname(__DIR__))
    Route::post('/pilot/webhook/{bot}',[\App\Http\PilotWeb::class,'webhook'])->whereUuid('bot')->middleware('throttle:30,1');
    Route::middleware('web')->group(function(){
     Route::get('/',[\App\Http\ReleaseLanding::class,'page'])->name('bp.pilot.release');
-    Route::get('/admin',[\App\Http\PilotWeb::class,'page']);
+    Route::get('/superadmin',[\App\Http\PilotWeb::class,'page']);
+    Route::get('/superadmin/mitra',[\App\Http\BotAdmin::class,'partners'])->middleware('throttle:40,1');
+    Route::post('/superadmin/mitra',[\App\Http\BotAdmin::class,'add'])->middleware('throttle:8,1');
+    Route::post('/superadmin/mitra/{id}/pemilik',[\App\Http\BotAdmin::class,'owner'])->whereUuid('id')->middleware('throttle:8,1');
+    Route::get('/admin',[\App\Http\BotAdmin::class,'page']);
+    Route::post('/admin/login',[\App\Http\BotAdmin::class,'login'])->middleware('throttle:10,1');
+    Route::post('/admin/logout',[\App\Http\BotAdmin::class,'logout']);
+    Route::post('/admin/pembayaran',[\App\Http\BotAdmin::class,'settings'])->middleware('throttle:10,1');
     Route::get('/admin/cs',[\App\Http\OriginalCs::class,'page'])->middleware('throttle:60,1')->name('bp.pilot.original-cs');
     Route::post('/admin/cs/read',[\App\Http\OriginalCs::class,'markRead'])->middleware('throttle:60,1')->name('bp.pilot.original-cs.read');
     Route::post('/admin/cs/reply',[\App\Http\OriginalCs::class,'reply'])->middleware('throttle:20,1')->name('bp.pilot.original-cs.reply');
@@ -66,7 +73,7 @@ return Application::configure(basePath: dirname(__DIR__))
   $middleware->append(\App\Http\SecurityHeaders::class);
  })
  ->withExceptions(static function($exceptions):void{
-  $exceptions->dontFlash(['current_password','password','password_confirmation','token','bot_token','magic_token','setup_token','bank_account','qris_api_key','qris_webhook_secret','invoice_token','nonce','reference','body','media','proof','file','setup_code','bundle','members_csv','legacy_uid','text','recovery_passphrase','recovery_passphrase_confirmation','recovery_file','access_code']);
+  $exceptions->dontFlash(['current_password','password','password_confirmation','token','bot_token','magic_token','setup_token','bank_account','qris_api_key','qris_webhook_secret','invoice_token','nonce','reference','body','media','proof','file','setup_code','bundle','members_csv','legacy_uid','text','recovery_passphrase','recovery_passphrase_confirmation','recovery_file','access_code','partner_password','partner_password_confirmation','qris_secret','qris_signing','qris_account_id']);
   // Query exceptions can include bindings (member data and credentials); log only type.
   $exceptions->report(static function(\Illuminate\Database\QueryException $e){\Illuminate\Support\Facades\Log::warning('V3 database operation failed',['type'=>get_class($e)]);return false;});
   $exceptions->respond(static function($response){return \App\Http\SecurityHeaders::apply(request(),$response);});

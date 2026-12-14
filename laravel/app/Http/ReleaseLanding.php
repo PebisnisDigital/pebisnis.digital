@@ -9,6 +9,6 @@ final class ReleaseLanding{
  }
  public function page(){
   PilotApp::guard();
-  return view('business.release-landing',['commerce'=>self::commerceEnabled()]);
+  return view('business.release-landing',['commerce'=>self::commerceEnabled(),'quote'=>FastWeb::call(['action'=>'public_quote'])]);
  }
 }

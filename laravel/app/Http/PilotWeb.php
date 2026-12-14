@@ -28,15 +28,15 @@ final class PilotWeb{
   abort_if(RateLimiter::tooManyAttempts('pilot-activate',5),429);RateLimiter::hit('pilot-activate',600);
   abort_unless(hash_equals((string)getenv('BP_PILOT_SETUP_CODE'),$d['setup_code'])&&strlen($d['password'])<=72&&!str_contains($d['password'],"\0"),403,'Kode atau password tidak valid.');
   DB::transaction(function()use($d){$a=DB::table('bp_admin_account')->where('id',1)->lockForUpdate()->first();abort_unless($a&&$a->activated_at===null,409);DB::table('bp_admin_account')->where('id',1)->update(['email'=>self::email(),'password_hash'=>password_hash($d['password'],PASSWORD_BCRYPT),'activated_at'=>now('UTC')]);P::audit('PILOT_ADMIN_ACTIVATED');});
-  RateLimiter::clear('pilot-activate');$r->session()->regenerate();return redirect('/admin')->with('notice','Akun aktif. Masuk dengan password baru; hapus kode aktivasi dari Railway.');
+  RateLimiter::clear('pilot-activate');$r->session()->regenerate();return redirect('/superadmin')->with('notice','Akun aktif. Masuk dengan password baru; hapus kode aktivasi dari Railway.');
  }
  public function login(Request $r){
   $a=self::row();$d=$r->validate(['email'=>'required|email|max:190','password'=>'required|string|max:72']);
   abort_if(RateLimiter::tooManyAttempts('pilot-login',5),429);RateLimiter::hit('pilot-login',300);
   abort_unless($a->activated_at!==null&&is_string($a->password_hash)&&hash_equals(self::email(),strtolower($d['email']))&&strlen($d['password'])<=72&&!str_contains($d['password'],"\0")&&password_verify($d['password'],$a->password_hash),403,'Email atau password tidak sesuai.');
-  RateLimiter::clear('pilot-login');$r->session()->regenerate();$r->session()->put('pilot_admin',hash_hmac('sha256',$a->email,$a->password_hash));$cs=$r->session()->pull('bp_cs_after_login',false)===true;$transfer=$r->session()->pull('bp_transfer_after_login',false)===true;$checkout=$r->session()->pull('bp_checkout_after_login',false)===true;return redirect($cs?'/admin/cs':($transfer?'/admin/transfer':($checkout?'/checkout?uji=1':'/admin')));
+  RateLimiter::clear('pilot-login');$r->session()->regenerate();$r->session()->put('pilot_admin',hash_hmac('sha256',$a->email,$a->password_hash));$cs=$r->session()->pull('bp_cs_after_login',false)===true;$transfer=$r->session()->pull('bp_transfer_after_login',false)===true;$checkout=$r->session()->pull('bp_checkout_after_login',false)===true;$r->session()->forget(['bp_original_bot_admin','bp_partner_id','bp_partner_sig']);return redirect($cs?'/admin/cs':($transfer?'/admin/transfer':($checkout?'/checkout?uji=1':'/superadmin')));
  }
- public function logout(Request $r){self::guard($r);$r->session()->invalidate();$r->session()->regenerateToken();return redirect('/admin');}
+ public function logout(Request $r){self::guard($r);$r->session()->invalidate();$r->session()->regenerateToken();return redirect('/superadmin');}
  public function import(Request $r){self::guard($r);abort_if(in_array(\App\Support\Business\PilotS3Import::status()['state'],['QUEUED','FAILED'],true),409,'Impor S3 sedang tersedia.');$r->validate(['bundle'=>'required|file|max:112640','confirm'=>'accepted']);P::import($r->file('bundle')->getRealPath());return redirect('/admin?menu=pengaturan')->with('notice','365 episode dan media berhasil diverifikasi dan dipublikasikan untuk pilot.');}
  public function sourceImport(Request $r){
   self::guard($r);$r->validate(['metadata'=>'required|file|max:4096','confirm'=>'accepted']);

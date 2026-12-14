@@ -1,0 +1,90 @@
+<?php
+declare(strict_types=1);
+namespace App\Http;
+use App\Support\Business\PilotApp;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\{DB,RateLimiter,Crypt,Http};
+use Illuminate\Support\Str;
+final class BotAdmin{
+ public const ORIGINAL='6dd76a1e-40c2-4f77-918d-3ab30af1d201';
+ private static function call(array $p):array{return FastWeb::call($p);}
+ public static function originalSignedIn(Request $r):bool{
+  if(PilotWeb::isSignedIn($r))return true;
+  $v=$r->session()->get('bp_original_bot_admin');if(!is_string($v))return false;
+  $a=DB::table('bp_admin_account')->where('id',1)->first();
+  return $a&&$a->activated_at&&is_string($a->password_hash)&&hash_equals(strtolower(trim((string)getenv('BUSINESS_ADMIN_EMAIL'))),$a->email)&&hash_equals(hash_hmac('sha256','bot-admin:'.$a->email,$a->password_hash),$v);
+ }
+ private static function principal(Request $r):?array{
+  PilotApp::guard();
+  if(self::originalSignedIn($r)){return self::call(['action'=>'business_get','id'=>self::ORIGINAL])['business']??null;}
+  $id=$r->session()->get('bp_partner_id');$sig=$r->session()->get('bp_partner_sig');
+  if(!is_string($id)||!Str::isUuid($id)||$id===self::ORIGINAL||!is_string($sig))return null;
+  $res=self::call(['action'=>'business_auth','id'=>$id]);$b=$res['business']??null;$h=$res['password_hash']??null;
+  if(!is_array($b)||!is_string($h)||($b['kind']??null)!=='PARTNER'||($b['admin_enabled']??false)!==true||!hash_equals(hash_hmac('sha256',$id.':'.$b['admin_email'],$h),$sig))return null;
+  return $b;
+ }
+ public static function requireOriginal(Request $r):void{PilotApp::guard();abort_unless(self::originalSignedIn($r),403);}
+ private static function super(Request $r):void{PilotWeb::bridgePrincipal($r);}
+ public function page(Request $r){
+  PilotApp::guard();$tab=$r->query('menu','dashboard');
+  if(in_array($tab,['materi','pengaturan'],true)&&PilotWeb::isSignedIn($r))return redirect('/superadmin?menu='.$tab);
+  abort_unless(is_string($tab)&&in_array($tab,['dashboard','member','transaksi','harga','rekening','qris'],true),404);
+  $b=self::principal($r);if(!$b)return view('business.bot-admin-login');
+  $original=$b['id']===self::ORIGINAL&&$b['kind']==='ORIGINAL';
+  if($original&&$tab==='transaksi')return redirect('/admin/transfer');
+  $live=$original&&in_array($tab,['dashboard','member'],true)?self::call(['action'=>'admin_snapshot','page'=>$tab==='member'?max(1,min(1000,(int)$r->query('page',1))):0]):[];
+  return view('business.bot-admin',['business'=>$b,'tab'=>$tab,'original'=>$original,'live'=>$live,'super'=>PilotWeb::isSignedIn($r)]);
+ }
+ public function login(Request $r){
+  PilotApp::guard();$d=$r->validate(['email'=>'required|email|max:190','password'=>'required|string|max:72']);
+  $email=strtolower(trim($d['email']));$pw=$d['password'];
+  abort_if(strlen($pw)>72||str_contains($pw,"\0"),403);$rate='bot-login:'.hash('sha256',$r->ip().':'.$email);
+  abort_if(RateLimiter::tooManyAttempts($rate,5),429);RateLimiter::hit($rate,600);
+  $a=DB::table('bp_admin_account')->where('id',1)->first();
+  $r->session()->forget(['pilot_admin','bp_original_bot_admin','bp_partner_id','bp_partner_sig']);
+  if($a&&$a->activated_at&&$email===strtolower(trim((string)getenv('BUSINESS_ADMIN_EMAIL')))&&$email===$a->email&&is_string($a->password_hash)&&password_verify($pw,$a->password_hash)){
+   $r->session()->regenerate();$r->session()->put('bp_original_bot_admin',hash_hmac('sha256','bot-admin:'.$a->email,$a->password_hash));
+  }else{
+   $x=self::call(['action'=>'business_auth','email'=>$email]);$b=$x['business']??null;$h=$x['password_hash']??null;
+   abort_unless(is_array($b)&&($b['kind']??null)==='PARTNER'&&($b['admin_enabled']??false)===true&&is_string($h)&&password_verify($pw,$h),403,'Email atau password tidak sesuai.');
+   $r->session()->regenerate();$r->session()->put(['bp_partner_id'=>$b['id'],'bp_partner_sig'=>hash_hmac('sha256',$b['id'].':'.$b['admin_email'],$h)]);
+  }
+  RateLimiter::clear($rate);return redirect('/admin');
+ }
+ public function logout(Request $r){$r->session()->invalidate();$r->session()->regenerateToken();return redirect('/admin');}
+ public function settings(Request $r){
+  $b=self::principal($r);abort_unless($b,403);
+  $d=$r->validate(['section'=>'required|in:payment,qris','expected_at'=>'required|date','confirm'=>'accepted']);
+  $p=['action'=>'business_settings','id'=>$b['id'],'expected_at'=>$d['expected_at'],'section'=>$d['section']];
+  if($d['section']==='payment'){
+   $v=$r->validate(['price'=>'required|integer|min:1000|max:100000000','bca_account'=>'nullable|regex:/^[0-9]{5,30}$/D','bca_holder'=>'nullable|string|min:2|max:100','mandiri_account'=>'nullable|regex:/^[0-9]{5,30}$/D','mandiri_holder'=>'nullable|string|min:2|max:100']);
+   $banks=[];foreach(['BCA','MANDIRI'] as $bank){$key=strtolower($bank);$account=$v[$key.'_account']??null;$holder=$v[$key.'_holder']??null;if($account||$holder){abort_unless($account&&$holder,422,'Nomor dan nama rekening wajib lengkap.');$banks[$bank]=['account'=>$account,'holder'=>trim($holder)];}}
+   abort_unless($banks,422,'Minimal satu rekening diperlukan.');$p+=['price'=>(int)$v['price'],'banks'=>$banks];
+  }else{
+   $v=$r->validate(['qris_account_id'=>'required|string|max:150','qris_secret'=>'required|string|min:8|max:500','qris_signing'=>'required|string|min:8|max:500','qris_method'=>'required|in:qris_one,qris_two,qris_three,qris_four']);
+   $p['qris_enc']=Crypt::encryptString(json_encode(['id'=>$b['id'],'config'=>$v],JSON_THROW_ON_ERROR));
+  }
+  $res=self::call($p);return redirect('/admin?menu='.($d['section']==='qris'?'qris':'harga'))->with('notice',($res['ok']??false)?($d['section']==='qris'?'Konfigurasi BuatQRIS tersimpan terenkripsi. Aktivasi menunggu verifikasi.':'Harga dan rekening diperbarui. Order lama tidak berubah.'):'Perubahan ditolak atau sudah berubah. Muat ulang dan coba lagi.');
+ }
+ public function partners(Request $r){
+  self::super($r);$res=self::call(['action'=>'business_list']);
+  return view('business.platform-partners',['businesses'=>$res['businesses']??[],'available'=>($res['ok']??false)===true]);
+ }
+ public function add(Request $r){
+  self::super($r);
+  $d=$r->validate(['name'=>'required|string|min:2|max:100','owner_name'=>'required|string|min:2|max:100','admin_email'=>'required|email|max:190','partner_password'=>'required|string|min:14|max:72|confirmed','bot_token'=>'required|string|regex:/^[1-9][0-9]{5,15}:[A-Za-z0-9_-]{25,100}$/D','confirm'=>'accepted']);
+  abort_if(strlen($d['partner_password'])>72||str_contains($d['partner_password'],"\0"),422);
+  try{$res=Http::withOptions(['allow_redirects'=>false,'verify'=>true])->connectTimeout(5)->timeout(10)->get('https://api.telegram.org/bot'.$d['bot_token'].'/getMe');$bot=$res->json('result');}catch(\Throwable){$bot=null;}
+  if(!is_array($bot)||($bot['is_bot']??false)!==true||!is_string($bot['username']??null)||strtolower($bot['username'])==='pebisnis_digital_bot'||(string)($bot['id']??'')==='9215947496'||!str_starts_with($d['bot_token'],(string)$bot['id'].':'))return redirect('/superadmin/mitra')->with('notice','Token bot tidak valid atau bot Original dilindungi. Gunakan bot baru.');
+  $id=(string)Str::uuid();
+  $x=self::call(['action'=>'business_create','id'=>$id,'name'=>trim($d['name']),'owner_name'=>trim($d['owner_name']),'admin_email'=>strtolower(trim($d['admin_email'])),'password_hash'=>password_hash($d['partner_password'],PASSWORD_BCRYPT),'bot_username'=>strtolower($bot['username']),'bot_id'=>(string)$bot['id'],'bot_token_enc'=>Crypt::encryptString(json_encode(['id'=>$id,'token'=>$d['bot_token']],JSON_THROW_ON_ERROR))]);
+  return redirect('/superadmin/mitra')->with('notice',($x['ok']??false)?'Mitra dan identitas bot terdaftar. Admin bisa login. Pengiriman dan penjualan tetap DRAFT.':'Mitra tidak tersimpan. Periksa email atau bot yang sudah terdaftar.');
+ }
+ public function owner(Request $r,string $id){
+  self::super($r);abort_if($id===self::ORIGINAL,403);
+  $d=$r->validate(['owner_name'=>'required|string|min:2|max:100','admin_email'=>'required|email|max:190','admin_enabled'=>'required|in:0,1','partner_password'=>'nullable|string|min:14|max:72|confirmed','expected_at'=>'required|date','confirm'=>'accepted']);
+  $p=['action'=>'business_owner','id'=>$id,'owner_name'=>trim($d['owner_name']),'admin_email'=>strtolower(trim($d['admin_email'])),'admin_enabled'=>$d['admin_enabled']==='1','expected_at'=>$d['expected_at']];
+  if(!empty($d['partner_password'])){abort_if(strlen($d['partner_password'])>72||str_contains($d['partner_password'],"\0"),422);$p['password_hash']=password_hash($d['partner_password'],PASSWORD_BCRYPT);}
+  $res=self::call($p);return redirect('/superadmin/mitra')->with('notice',($res['ok']??false)?'Pemilik dan akses admin diperbarui.':'Perubahan gagal atau data sudah berubah.');
+ }
+}
