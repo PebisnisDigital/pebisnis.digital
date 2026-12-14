@@ -57,12 +57,22 @@ try{
  $loginRequest=req($anon);$loginRequest->query->set('uji','1');$loginRedirect=$fast->checkout($loginRequest);
  ck($loginRedirect->getStatusCode()===302&&str_ends_with($loginRedirect->getTargetUrl(),'/admin')&&$anon->pull('bp_checkout_after_login')===true,'anonymous sandbox GET redirects to admin login');
 
- $public=$fast->checkout(req($anon))->render();ck(str_contains($public,'Pembayaran belum aktif')&&!str_contains($public,'action="/checkout/create"'),'website checkout public locked');
+ if(\App\Http\ManualWeb::enabled()){
+  ck($fast->checkout(req($anon))->getStatusCode()===302,'QRIS checkout redirected to transfer');
+ }else{
+  $public=$fast->checkout(req($anon))->render();ck(str_contains($public,'Pembayaran belum aktif')&&!str_contains($public,'action="/checkout/create"'),'website checkout public locked');
+ }
+ $manual=new \App\Http\ManualWeb();
+ $manualPage=$manual->page(req($anon))->render();
+ ck(str_contains($manualPage,'1481034260')&&str_contains($manualPage,'1770018657723'),'both transfer destinations render');
+ try{$manual->admin(req($anon));throw new RuntimeException('anonymous transfer admin accepted');}catch(HttpExceptionInterface $e){ck($e->getStatusCode()===403,'anonymous transfer admin denied');}
+ try{$manual->approve(req($anon,'POST',[]),'00000000-0000-0000-0000-000000000000');throw new RuntimeException('anonymous approval accepted');}catch(HttpExceptionInterface $e){ck($e->getStatusCode()===403,'anonymous transfer approval denied');}
+ echo "BP_FAST_MANUAL_UI_PASS\n";
  $access=$fast->page(req($anon))->render();ck(str_contains($access,'Kode akses cadangan'),'stable /akses recovery shell renders');
  try{$fast->data(req($anon));throw new RuntimeException('anonymous library accepted');}catch(HttpExceptionInterface $e){ck($e->getStatusCode()===403,'unpaid web catalog denied');}
- try{$fast->create(req($anon,'POST',['test'=>'1']));throw new RuntimeException('anonymous sandbox create accepted');}catch(HttpExceptionInterface $e){ck($e->getStatusCode()===403,'sandbox QRIS admin only');}
+ try{$fast->create(req($anon,'POST',['test'=>'1']));throw new RuntimeException('anonymous sandbox create accepted');}catch(HttpExceptionInterface $e){ck(in_array($e->getStatusCode(),[403,503],true),'sandbox QRIS admin only or held');}
  $health=\App\Http\FastWeb::call(['action'=>'health']);
- $code=$health['error']??null;echo 'BP_FAST_WEB_HEALTH '.json_encode(['ok'=>($health['ok']??false)===true,'mode'=>in_array($health['mode']??null,['HOLD','SANDBOX','LIVE'],true)?$health['mode']:null,'code'=>is_string($code)&&preg_match('/^[A-Z0-9_]{1,64}$/D',$code)?$code:null,'provider_verified'=>false,'public_enabled'=>\App\Http\FastWeb::publicEnabled()])."\n";
+ $code=$health['error']??null;echo 'BP_FAST_WEB_HEALTH '.json_encode(['ok'=>($health['ok']??false)===true,'mode'=>in_array($health['mode']??null,['HOLD','SANDBOX','LIVE','MANUAL'],true)?$health['mode']:null,'code'=>is_string($code)&&preg_match('/^[A-Z0-9_]{1,64}$/D',$code)?$code:null,'provider_verified'=>false,'public_enabled'=>\App\Http\FastWeb::publicEnabled()])."\n";
  // Read-only provider diagnostic; no new QRIS is created while held attempts are unreconciled.
  if(($health['mode']??null)==='SANDBOX'){
   $probe=\App\Http\FastWeb::call(['action'=>'provider_probe']);

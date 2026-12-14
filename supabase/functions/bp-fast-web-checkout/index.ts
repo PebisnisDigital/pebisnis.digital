@@ -25,8 +25,8 @@ async function provider(c:any,params:Record<string,string>){
  if(!x.data||typeof x.data!=="object"||Array.isArray(x.data))throw Error("GATEWAY_RESPONSE_SHAPE");
  return x.data;
 }
-async function row(access:string){const {data,error}=await db.from("bp_fast_web_orders").select("id,access_hash,mode,amount,total,provider_id,qr_url,payment_url,state,created_at,expires_at,paid_at").eq("access_hash",access).maybeSingle();if(error)throw Error("ORDER_READ");return data;}
-function publicRow(o:any){return {id:o.id,mode:o.mode,amount:o.amount,total:o.total,state:o.state,expires_at:o.expires_at,qr_url:o.state==="PENDING"?o.qr_url:null,payment_url:o.state==="PENDING"?o.payment_url:null,paid:o.state==="PAID"&&o.mode==="LIVE"};}
+async function row(access:string){const {data,error}=await db.from("bp_fast_web_orders").select("id,access_hash,mode,amount,total,provider_id,qr_url,payment_url,state,created_at,expires_at,paid_at,payment_method,transfer_bank,buyer_name,proof_received_at").eq("access_hash",access).maybeSingle();if(error)throw Error("ORDER_READ");return data;}
+function publicRow(o:any){return {id:o.id,payment_method:o.payment_method,bank:o.transfer_bank,buyer_name:o.buyer_name,proof_received:!!o.proof_received_at,mode:o.mode,amount:o.amount,total:o.total,state:o.state,expires_at:o.expires_at,qr_url:o.state==="PENDING"?o.qr_url:null,payment_url:o.state==="PENDING"?o.payment_url:null,paid:o.state==="PAID"&&o.mode==="LIVE"};}
 async function setHold(id:string){await db.from("bp_fast_web_orders").update({state:"HOLD",updated_at:new Date().toISOString()}).eq("id",id).eq("state","CREATING");}
 function matches(o:any,p:any){return p&&p.transaction_id===o.provider_id&&p.status==="success"&&p.is_test===(o.mode==="SANDBOX")&&integer(p.amount)===o.amount&&integer(p.total_amount)===o.total&&typeof p.paid_at==="string"&&Number.isFinite(Date.parse(p.paid_at))&&Date.parse(p.paid_at)>=Date.parse(o.created_at)-60000&&Date.parse(p.paid_at)<=Date.parse(o.expires_at)&&Date.parse(p.paid_at)<=Date.now()+60000;}
 async function settle(o:any,p:any){if(!matches(o,p))return false;if(o.state==="PAID")return true;if(o.state!=="PENDING")return false;const {data,error}=await db.from("bp_fast_web_orders").update({state:"PAID",paid_at:p.paid_at,updated_at:new Date().toISOString()}).eq("id",o.id).eq("state","PENDING").eq("provider_id",o.provider_id).select("id").maybeSingle();if(error)throw Error("SETTLEMENT_WRITE");return !!data;}
@@ -57,7 +57,7 @@ Deno.serve(async req=>{
   if(cfgErr)return json(503,{error:"CONFIG_READ"});if(!cfg||!eq(await sha(key),cfg.key_hash))return json(403,{error:"DENIED"});
   if(input.action==="health"){
    const {error}=await db.from("bp_fast_web_orders").select("id").limit(1);if(error)return json(503,{error:"ORDER_READ"});
-   await config();return json(200,{ok:true,mode:cfg.mode,amount:PRICE,provider_verified:false});
+   if(cfg.mode!=="MANUAL")await config();return json(200,{ok:true,mode:cfg.mode,amount:PRICE,provider_verified:false});
   }
   if(input.action==="provider_probe"){
    if(cfg.mode!=="SANDBOX")return json(409,{error:"MODE_HOLD"});
@@ -68,12 +68,41 @@ Deno.serve(async req=>{
     return json(200,{ok:true,read_only:true,id_matches:d.transaction_id===old.gateway_transaction_id,test_confirmed:d.is_test===true,has_amount:integer(d.amount)!==null,has_total:integer(d.total_amount)!==null,status:["pending","success","expired","failed","cancelled"].includes(d.status)?d.status:null});
    }catch(e){return json(503,{error:providerCode(e),read_only:true});}
   }
+  if(input.action==="manual_list"){
+   const {data,error}=await db.from("bp_fast_web_orders").select("id,buyer_name,transfer_bank,amount,state,mode,created_at,proof_received_at,reviewed_at,bank_verified_reference").eq("payment_method","TRANSFER").order("created_at",{ascending:false}).limit(100);
+   return error?json(503,{error:"ORDER_READ"}):json(200,{ok:true,orders:data??[]});
+  }
+  if(input.action==="manual_proof"||input.action==="manual_approve"){
+   if(!uuid.test(input.id??""))return json(422,{error:"ORDER"});
+   const {data:o,error}=await db.from("bp_fast_web_orders").select("id,mode,state,payment_method,transfer_bank,amount,proof_path,proof_received_at").eq("id",input.id).eq("payment_method","TRANSFER").maybeSingle();
+   if(error||!o)return json(404,{error:"ORDER_NOT_FOUND"});
+   if(!o.proof_path||!o.proof_received_at||!o.proof_path.startsWith("fast-web/"+o.id+"/"))return json(409,{error:"PROOF_REQUIRED"});
+   if(input.action==="manual_proof"){
+    const signed=await db.storage.from("payment-proofs").createSignedUrl(o.proof_path,60);
+    return signed.error||!signed.data?.signedUrl?json(503,{error:"PROOF_READ"}):json(200,{ok:true,url:signed.data.signedUrl});
+   }
+   if(cfg.mode!=="MANUAL"||o.state!=="PENDING"||o.mode!=="LIVE"||input.confirm!==true||integer(input.amount)!==o.amount||input.bank!==o.transfer_bank)return json(409,{error:"VERIFY_REQUIRED"});
+   const ref=typeof input.reference==="string"?input.reference.toUpperCase().replace(/[^A-Z0-9]/g,""):"";
+   if(ref.length<6||ref.length>120)return json(422,{error:"BANK_REFERENCE"});
+   const now=new Date().toISOString();
+   const {data:approved,error:saveError}=await db.from("bp_fast_web_orders").update({state:"PAID",paid_at:now,reviewed_at:now,bank_verified_reference:ref,updated_at:now}).eq("id",o.id).eq("state","PENDING").eq("mode","LIVE").eq("payment_method","TRANSFER").eq("proof_path",o.proof_path).select("id").maybeSingle();
+   return saveError||!approved?json(409,{error:"REVIEW_CONFLICT"}):json(200,{ok:true});
+  }
+  if(input.action==="manual_create"){
+   if(cfg.mode!=="MANUAL"||!uuid.test(input.id??"")||!hash.test(input.access_hash??"")||!hash.test(input.proof_hash??"")||!["BCA","MANDIRI"].includes(input.bank)||typeof input.name!=="string"||input.name.trim().length<2||input.name.trim().length>100)return json(422,{error:"MANUAL_INPUT"});
+   const prior=await row(input.access_hash);
+   if(prior)return prior.payment_method==="TRANSFER"?json(200,{ok:true,order:publicRow(prior)}):json(409,{error:"ORDER_CONFLICT"});
+   const now=new Date();
+   const {error}=await db.from("bp_fast_web_orders").insert({id:input.id,access_hash:input.access_hash,proof_hash:input.proof_hash,mode:"LIVE",payment_method:"TRANSFER",transfer_bank:input.bank,buyer_name:input.name.trim(),amount:PRICE,total:PRICE,state:"PENDING",created_at:now.toISOString(),expires_at:new Date(now.getTime()+7*86400000).toISOString()});
+   if(error)return json(409,{error:"ORDER_RESERVED_NO_RETRY"});
+   const created=await row(input.access_hash);return created?json(200,{ok:true,order:publicRow(created)}):json(503,{error:"ORDER_READ"});
+  }
   if(!hash.test(input.access_hash??""))return json(422,{error:"ACCESS"});
   let o=await row(input.access_hash);
   if(input.action==="lookup")return o?json(200,{ok:true,order:publicRow(o)}):json(404,{error:"NOT_FOUND"});
   if(input.action==="check"){
    if(!o)return json(404,{error:"NOT_FOUND"});
-   if(o.state==="PENDING"&&o.provider_id){
+   if(o.payment_method==="QRIS"&&o.state==="PENDING"&&o.provider_id){
     const c=await config();const actual=await provider(c,{action:"api_check_status",transaction_id:o.provider_id});
     if(actual.status==="success"){if(!await settle(o,actual))return json(409,{error:"PAYMENT_REVIEW"});o=await row(input.access_hash);}
    }

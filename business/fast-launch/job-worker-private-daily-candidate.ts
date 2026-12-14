@@ -1706,13 +1706,14 @@ async function processTelegramUpdate(job: Record<string, unknown>, controls: Eme
   const couponCode = buyCouponCode(update.message?.text);
   const proofCandidate = paymentProofCandidate(update.message);
   const callbackAction = callback?.data ?? null;
+  const proofLink=chat.id===identity.id?(update.message?.text??"").trim().match(/^\/start(?:@[A-Za-z0-9_]+)? bukti_([a-f0-9]{32})$/i):null;
   const dailyAction = chat.id===identity.id ? fastDailyAction(update.message?.text,callbackAction) : null;
   const proofUploadOrderId = paymentProofUploadOrderId(callbackAction);
   const checkoutRequested = buy || callbackAction === "checkout:create";
-  if (!dailyAction && !libraryRequested && !start.isStart && !subscribe && !checkoutRequested && !proofCandidate && !proofUploadOrderId && callbackAction !== "onboarding:check" && callbackAction !== "broadcast:unsubscribe") return;
+  if (!proofLink && !dailyAction && !libraryRequested && !start.isStart && !subscribe && !checkoutRequested && !proofCandidate && !proofUploadOrderId && callbackAction !== "onboarding:check" && callbackAction !== "broadcast:unsubscribe") return;
 
   const userId = await registerUser(workspaceId, identity, chat.id);
-  const responseKey = dailyAction ? "command:daily:"+dailyAction : libraryRequested ? "command:member-library" : start.isStart
+  const responseKey = proofLink ? "command:manual-proof-link" : dailyAction ? "command:daily:"+dailyAction : libraryRequested ? "command:member-library" : start.isStart
     ? `start:${start.parameter ?? "home"}`
     : subscribe
       ? "command:subscribe"
@@ -1729,6 +1730,7 @@ async function processTelegramUpdate(job: Record<string, unknown>, controls: Eme
   if (callback?.id) await telegramCall<true>(token, "answerCallbackQuery", { callback_query_id: callback.id });
   if (!delivery.shouldSend) return;
 
+  if(proofLink){await fastManualBind(workspaceId,userId,chat.id,delivery.id,token,proofLink[1].toLowerCase());return;}
   if(dailyAction){await fastDailyCommand(dailyAction,workspaceId,userId,chat.id,delivery.id,token,update.message?.text??"");return;}
 
   if (libraryRequested) {
@@ -1758,6 +1760,7 @@ async function processTelegramUpdate(job: Record<string, unknown>, controls: Eme
   }
 
   if (proofCandidate && update.message) {
+    if(await fastManualProof(workspaceId,userId,chat.id,delivery.id,token,update.message,proofCandidate))return;
     await processPaymentProof(token, userId, chat.id, update.message, proofCandidate, delivery.id);
     return;
   }
@@ -2628,10 +2631,47 @@ async function fastDailyMember(workspaceId:string,userId:string,chatId:number){
  const w=await supabase.from("workspaces").select("id").eq("id",workspaceId).eq("slug","prompt-viral").eq("status","ACTIVE").maybeSingle();
  return !w.error&&w.data?u:null;
 }
+async function fastManualBind(workspaceId:string,userId:string,chatId:number,deliveryId:string,token:string,proofCode:string){
+ if(!await fastDailyMember(workspaceId,userId,chatId)){await sendReservedText(token,chatId,deliveryId,"Akun tidak dapat dikaitkan.");return;}
+ const hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(proofCode)))).map(x=>x.toString(16).padStart(2,"0")).join("");
+ const r=await supabase.from("bp_fast_web_orders").update({telegram_user_id:userId}).eq("proof_hash",hash).eq("payment_method","TRANSFER").eq("state","PENDING").eq("mode","LIVE").is("telegram_user_id",null).gt("expires_at",new Date().toISOString()).select("id").maybeSingle();
+ if(r.error){await sendReservedText(token,chatId,deliveryId,"Ada pesanan lain yang masih menunggu pemeriksaan. Hubungi admin.");return;}
+ const prior=await supabase.from("bp_fast_web_orders").select("id,proof_received_at").eq("proof_hash",hash).eq("telegram_user_id",userId).eq("payment_method","TRANSFER").eq("state","PENDING").maybeSingle();
+ if(prior.error||!prior.data){await sendReservedText(token,chatId,deliveryId,"Kode konfirmasi tidak berlaku atau sudah digunakan. Buka kembali checkout website.");return;}
+ await sendReservedText(token,chatId,deliveryId,prior.data.proof_received_at?"Bukti transfer sudah diterima. Tunggu verifikasi admin dan cek status di halaman checkout.":"Pesanan website terhubung. Kirim FOTO bukti transfer di chat ini. Pastikan nominal dan tanggal terlihat.");
+}
+async function fastManualProof(workspaceId:string,userId:string,chatId:number,deliveryId:string,token:string,message:TelegramMessage,candidate:PaymentProofCandidate):Promise<boolean>{
+ if(!await fastDailyMember(workspaceId,userId,chatId))return false;
+ const o=await supabase.from("bp_fast_web_orders").select("id,proof_received_at").eq("telegram_user_id",userId).eq("payment_method","TRANSFER").eq("state","PENDING").eq("mode","LIVE").maybeSingle();
+ if(o.error)throw Error("MANUAL_PROOF_ORDER_READ");
+ if(!o.data)return false;
+ if(o.data.proof_received_at){await sendReservedText(token,chatId,deliveryId,"Bukti transfer sudah diterima. Tunggu admin memeriksa mutasi rekening.");return true;}
+ if(!["image/jpeg","image/png","image/webp"].includes(candidate.mimeType)||!Number.isSafeInteger(message.message_id)){await sendReservedText(token,chatId,deliveryId,"Kirim bukti dalam bentuk foto JPG, PNG, atau WebP.");return true;}
+ const file=await telegramCall<TelegramFile>(token,"getFile",{file_id:candidate.fileId});
+ if(!file.file_path||file.file_path.includes("..")||! /^[A-Za-z0-9_./-]+$/.test(file.file_path)||Number(file.file_size??candidate.fileSize)>5*1024*1024){await sendReservedText(token,chatId,deliveryId,"Foto terlalu besar atau tidak valid. Maksimal 5 MB.");return true;}
+ const result=await fetch("https://api.telegram.org/file/bot"+token+"/"+file.file_path,{redirect:"error",signal:AbortSignal.timeout(15000)});
+ if(!result.ok)throw Error("MANUAL_PROOF_DOWNLOAD");
+ const payload=new Uint8Array(await result.arrayBuffer());
+ const jpeg=payload[0]===255&&payload[1]===216&&payload[2]===255;
+ const png=payload[0]===137&&payload[1]===80&&payload[2]===78&&payload[3]===71;
+ const webp=String.fromCharCode(...payload.slice(0,4))==="RIFF"&&String.fromCharCode(...payload.slice(8,12))==="WEBP";
+ if(payload.length<16||payload.length>5*1024*1024||!jpeg&&!png&&!webp){await sendReservedText(token,chatId,deliveryId,"Format gambar tidak valid. Kirim ulang sebagai foto.");return true;}
+ const ext=jpeg?"jpg":png?"png":"webp",mime=jpeg?"image/jpeg":png?"image/png":"image/webp";
+ const storagePath="fast-web/"+o.data.id+"/"+crypto.randomUUID()+"."+ext;
+ const uploaded=await supabase.storage.from("payment-proofs").upload(storagePath,payload,{contentType:mime,upsert:false});
+ if(uploaded.error)throw Error("MANUAL_PROOF_UPLOAD");
+ const now=new Date().toISOString();
+ const saved=await supabase.from("bp_fast_web_orders").update({proof_path:storagePath,proof_received_at:now,proof_message_id:message.message_id,updated_at:now}).eq("id",o.data.id).eq("telegram_user_id",userId).eq("state","PENDING").is("proof_received_at",null).select("id").maybeSingle();
+ if(saved.error||!saved.data){await supabase.storage.from("payment-proofs").remove([storagePath]);if(saved.error)throw Error("MANUAL_PROOF_SAVE");}
+ await sendReservedText(token,chatId,deliveryId,"Bukti transfer diterima. Status: MENUNGGU VERIFIKASI. Setelah admin memeriksa mutasi rekening, buka kembali halaman checkout atau /akses di website.");
+ return true;
+}
 async function fastDailyPaid(workspaceId:string,userId:string):Promise<boolean>{
  const {data,error}=await supabase.from("purchase_orders").select("id").eq("workspace_id",workspaceId).eq("user_id",userId).eq("product_label","PEBISNIS DIGITAL TELEGRAM").eq("status","PAID").eq("is_test",false).or("gateway_is_test.eq.false,gateway_is_test.is.null").limit(1);
  if(error)throw Error("DAILY_PAID_READ");
- return !!data?.length;
+ if(data?.length)return true;
+ const web=await supabase.from("bp_fast_web_orders").select("id").eq("telegram_user_id",userId).eq("mode","LIVE").eq("state","PAID").eq("payment_method","TRANSFER").limit(1);
+ if(web.error)throw Error("DAILY_WEB_PAID_READ");return !!web.data?.length;
 }
 function fastDailyTomorrow(now=new Date()):string{
  const d=new Date(now.getTime()+7*3600000);

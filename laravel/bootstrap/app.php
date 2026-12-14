@@ -26,6 +26,11 @@ return Application::configure(basePath: dirname(__DIR__))
     Route::post('/pilot/demo-member/run',[\App\Http\PilotMemberLibrary::class,'run'])->middleware('throttle:6,1')->name('bp.pilot.demo.run');
     Route::get('/admin/demo-library',[\App\Http\PilotMemberLibrary::class,'page'])->middleware('throttle:30,1')->name('bp.pilot.library');
     Route::get('/checkout',[\App\Http\FastWeb::class,'checkout'])->middleware('throttle:30,1');
+    Route::get('/daftar',[\App\Http\ManualWeb::class,'page'])->middleware('throttle:30,1');
+    Route::post('/daftar',[\App\Http\ManualWeb::class,'create'])->middleware('throttle:4,1')->block(40,10);
+    Route::get('/admin/transfer',[\App\Http\ManualWeb::class,'admin'])->middleware('throttle:40,1');
+    Route::get('/admin/transfer/{id}/bukti',[\App\Http\ManualWeb::class,'proof'])->whereUuid('id')->middleware('throttle:30,1');
+    Route::post('/admin/transfer/{id}/lunas',[\App\Http\ManualWeb::class,'approve'])->whereUuid('id')->middleware('throttle:15,1')->block(40,10);
     Route::post('/checkout/create',[\App\Http\FastWeb::class,'create'])->middleware('throttle:4,1')->block(40,10);
     Route::post('/checkout/check',[\App\Http\FastWeb::class,'check'])->middleware('throttle:8,1')->block(40,10);
     Route::get('/checkout/qr',[\App\Http\FastWeb::class,'qr'])->middleware('throttle:12,1');
