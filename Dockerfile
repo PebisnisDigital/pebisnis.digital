@@ -1,10 +1,13 @@
+FROM node:20-bookworm-slim AS magick_fixture
+RUN npm install --prefix /opt/bp-magick --ignore-scripts --no-audit --no-fund @imagemagick/magick-wasm@0.0.30
 FROM php:8.4-apache
 COPY --from=composer:2 /usr/bin/composer /usr/local/bin/composer
-RUN apt-get update && apt-get install -y --no-install-recommends libonig-dev libzip-dev libpng-dev libjpeg62-turbo-dev libwebp-dev unzip mariadb-client qrencode nodejs node-typescript postgresql postgresql-contrib && docker-php-ext-configure gd --with-jpeg --with-webp && docker-php-ext-install -j2 pdo_mysql mbstring zip gd && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends libonig-dev libzip-dev libpng-dev libjpeg62-turbo-dev libwebp-dev unzip mariadb-client qrencode nodejs node-typescript postgresql postgresql-contrib zbar-tools && docker-php-ext-configure gd --with-jpeg --with-webp && docker-php-ext-install -j2 pdo_mysql mbstring zip gd && rm -rf /var/lib/apt/lists/*
 RUN printf 'upload_max_filesize=5M\npost_max_size=8M\n' > /usr/local/etc/php/conf.d/v2-uploads.ini
 WORKDIR /var/www/html
 COPY laravel/ ./
 COPY business/ /opt/pebisnis-business/
+COPY --from=magick_fixture /opt/bp-magick /opt/bp-magick
 # Never package legacy V2 migration entrypoints in Business runtime.
 RUN rm -rf database/migrations && mkdir -p database/migrations
 RUN mkdir -p bootstrap/cache storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs app \

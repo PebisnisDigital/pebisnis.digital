@@ -973,6 +973,8 @@ async function sendCheckoutQrisPhoto(
       parse_mode: "HTML",
     }, brandedPhoto);
   } catch (error) {
+    // Never fall back to a second photo after an uncertain send.
+    if(error instanceof OutcomeUnknownError || (error instanceof TelegramApiError && error.outcomeUnknown)) throw error;
     console.warn("QRIS_BRANDING_FALLBACK", error instanceof Error ? error.message : "UNKNOWN");
     return await telegramFormattedCall<SentMessage>(token, "sendPhoto", {
       chat_id: chatId,
@@ -1624,22 +1626,8 @@ async function processTelegramUpdate(job: Record<string, unknown>, controls: Eme
       .eq("is_test",false).or("gateway_is_test.eq.false,gateway_is_test.is.null")
       .order("paid_at",{ascending:false}).limit(1);
     if(orderError)throw new Error("MEMBER_LIBRARY_ORDER_READ_FAILED");
-    const url = orders?.[0]?.id ? await issueMemberLibraryUrl(orders[0].id) : null;
-    if(!url) {
-      await sendReservedText(token,chat.id,delivery.id,"Akses 365 materi khusus pembeli lunas. Ketik BELI untuk mendaftar.");
-      return;
-    }
-    try {
-      const sent=await telegramFormattedCall<SentMessage>(token,"sendMessage",{
-        chat_id:chat.id,text:"Akses member aktif! Buka semua 365 episode tanpa menunggu. Link pribadi berlaku 30 hari; ketik AKSES lagi untuk memperbaruinya. Jangan bagikan link ini.",
-        reply_markup:{inline_keyboard:[[{text:"Buka 365 Materi",url}]]}
-      });
-      await finishResponse(delivery.id,"SENT",sent.message_id);
-    } catch(error) {
-      const e=error instanceof TelegramApiError?error:null;
-      await finishResponse(delivery.id,e?.outcomeUnknown?"OUTCOME_UNKNOWN":"FAILED",undefined,e?"TELEGRAM_"+e.code:"SEND_FAILED");
-      throw error;
-    }
+    if(!orders?.[0]?.id){await sendReservedText(token,chat.id,delivery.id,"Akses 365 materi khusus pembeli lunas.");return;}
+    await processLibraryRenewal(orders[0].id,userId,chat.id,delivery.id,token);
     return;
   }
 
@@ -1963,8 +1951,16 @@ async function processFollowUpStep(job: Record<string, unknown>) {
   }
 }
 
-async function issueMemberLibraryUrl(_orderId: string): Promise<string | null> {
- throw new OutcomeUnknownError("EXPLICIT_RENEWAL_REQUIRES_REVIEW");
+async function processLibraryRenewal(orderId:string,userId:string,chatId:number,deliveryId:string,token:string) {
+ const {data:r,error}=await supabase.rpc("bp_reserve_renewal",{p_order:orderId,p_user:userId,p_chat:chatId,p_key:"renewal-"+deliveryId});
+ if(error||r?.decision!=="RESERVED")throw new OutcomeUnknownError("RENEWAL_REVIEW_HOLD");
+ const finish=(outcome:string,message:number|null)=>supabase.rpc("bp_finish_delivery_request",{p_order:orderId,p_reservation:r.reservation,p_outcome:outcome,p_message:message});
+ try{
+  if(!/^[a-f0-9]{64}$/.test(r.token))throw new Error("TOKEN_HOLD");
+  const sent=await telegramFormattedCall<SentMessage>(token,"sendMessage",{chat_id:r.chat_id,text:"Akses 365 materi. Link pribadi berlaku 30 hari.",reply_markup:{inline_keyboard:[[{text:"Buka Materi",url:"https://pebisnisdigital-sepia.vercel.app/akses#token="+r.token}]]}});
+  const f=await finish("ACK",sent.message_id);if(f.error||f.data?.decision!=="DONE")throw new Error("RENEWAL_SAVE_HOLD");
+  await finishResponse(deliveryId,"SENT",sent.message_id);
+ }catch{await finish("AMBIGUOUS",null);throw new OutcomeUnknownError("RENEWAL_OUTCOME_HOLD");}
 }
 
 async function processPurchaseAccess(job: Record<string, unknown>) {
@@ -1986,52 +1982,12 @@ async function processPurchaseAccess(job: Record<string, unknown>) {
 }
 
 async function processPaymentProofRejection(job: Record<string, unknown>) {
-  const proofId = String(job.entity_id ?? "");
-  if (!proofId) throw new Error("PAYMENT_PROOF_ID_MISSING");
-  const { data: proof, error } = await supabase.from("payment_proofs")
-    .select("id,status,rejection_reason,review_notice_status,review_notice_message_id,order_id,purchase_orders!inner(user_id,private_chat_id,order_number,status)")
-    .eq("id", proofId).maybeSingle();
-  if (error || !proof) throw new Error("PAYMENT_PROOF_NOT_FOUND");
-  if (proof.status !== "REJECTED") return;
-  if (proof.review_notice_status === "SENT" && proof.review_notice_message_id) return;
-  if (proof.review_notice_status === "OUTCOME_UNKNOWN") throw new OutcomeUnknownError("PAYMENT_PROOF_NOTICE_REQUIRES_REVIEW");
-  const order = Array.isArray(proof.purchase_orders) ? proof.purchase_orders[0] : proof.purchase_orders;
-  if (!order?.private_chat_id) throw new Error("PAYMENT_PROOF_ORDER_CHAT_MISSING");
-  const token = await getBotToken();
-  await supabase.from("payment_proofs").update({ review_notice_status: "SENDING", review_notice_failure_code: null }).eq("id", proof.id);
-  try {
-    const botNotifications = await getBotNotificationSettings();
-    const rejectionText = botNotifications.proof_rejected_text
-      .replaceAll("{order_number}", escapeTelegramHtml(order.order_number))
-      .replaceAll("{reason}", escapeTelegramHtml(String(proof.rejection_reason ?? "Bukti tidak valid").slice(0, 500)));
-    const sent = await telegramFormattedCall<SentMessage>(token, "sendMessage", {
-      chat_id: order.private_chat_id,
-      text: rejectionText.slice(0, 4096),
-      reply_markup: paymentProofUploadButton(proof.order_id),
-    });
-    const saved = await supabase.from("payment_proofs").update({
-      review_notice_status: "SENT", review_notice_message_id: sent.message_id,
-      review_notice_failure_code: null,
-    }).eq("id", proof.id);
-    if (saved.error) throw new OutcomeUnknownError("PAYMENT_PROOF_NOTICE_SENT_BUT_SAVE_FAILED");
-  } catch (sendError) {
-    const telegramError = sendError instanceof TelegramApiError ? sendError : null;
-    if (telegramError?.code === 403 || /blocked|chat not found/i.test(telegramError?.description ?? "")) {
-      await supabase.rpc("set_telegram_contact_status", { p_user_id: order.user_id, p_contact_status: telegramError.code === 403 ? "BLOCKED" : "CHAT_NOT_FOUND" });
-      await supabase.from("payment_proofs").update({ review_notice_status: "BLOCKED", review_notice_failure_code: `TELEGRAM_${telegramError.code}` }).eq("id", proof.id);
-      return;
-    }
-    if (sendError instanceof OutcomeUnknownError || telegramError?.outcomeUnknown) {
-      await supabase.from("payment_proofs").update({ review_notice_status: "OUTCOME_UNKNOWN", review_notice_failure_code: "TELEGRAM_OUTCOME_UNKNOWN" }).eq("id", proof.id);
-      throw new OutcomeUnknownError(sendError instanceof Error ? sendError.message : "PAYMENT_PROOF_NOTICE_OUTCOME_UNKNOWN");
-    }
-    const finalAttempt = Number(job.attempt_count ?? 0) >= Number(job.max_attempts ?? 4);
-    await supabase.from("payment_proofs").update({
-      review_notice_status: finalAttempt ? "FAILED" : "QUEUED",
-      review_notice_failure_code: telegramError ? `TELEGRAM_${telegramError.code}` : "PAYMENT_PROOF_NOTICE_FAILED",
-    }).eq("id", proof.id);
-    throw sendError;
-  }
+ const {data:r,error}=await supabase.rpc("bp_reserve_rejection_notice",{p_proof:String(job.entity_id??"")});
+ if(error||r?.decision!=="RESERVED")throw new OutcomeUnknownError("REJECTION_NOTICE_HOLD");
+ const finish=(outcome:string,message:number|null)=>supabase.rpc("bp_finish_delivery_request",{p_order:r.order_id,p_reservation:r.reservation,p_outcome:outcome,p_message:message});
+ try{const token=await getBotToken();const sent=await telegramFormattedCall<SentMessage>(token,"sendMessage",{chat_id:r.chat_id,text:"Bukti transfer ditolak: "+escapeTelegramHtml(String(r.reason??"").slice(0,500)),reply_markup:paymentProofUploadButton(r.order_id)});
+ const f=await finish("ACK",sent.message_id);if(f.error||f.data?.decision!=="DONE")throw new Error("NOTICE_SAVE_HOLD");
+ }catch{await finish("AMBIGUOUS",null);throw new OutcomeUnknownError("NOTICE_OUTCOME_HOLD");}
 }
 
 async function processPurchaseOrderExpiry(job: Record<string, unknown>) {
@@ -2627,3 +2583,5 @@ Deno.serve(async (request) => {
 });
 
 export { ensureBuatQrisTransaction, processPurchaseAccess, processCheckoutRequest, processPaymentProof, telegramCall, telegramSendPhotoBytes, sendEpisodePhoto, createBrandedQrisPhoto };
+
+export { processLibraryRenewal, processPaymentProofRejection, processPurchaseOrderExpiry, processCommentClaimExpiry, processBroadcastRecipient, processFollowUpStep, processChannelPost, processCustomerOrderStatusNotification, processAdminNotification };

@@ -19,7 +19,9 @@ const token="990000001:"+randomBytes(24).toString("hex"),secret=randomBytes(24).
 const vars={BP_NETWORK_FIXTURE_ONLY:"1",SUPABASE_URL:"http://fixture.invalid",SUPABASE_SERVICE_ROLE_KEY:"synthetic-role-key",TELEGRAM_BOT_TOKEN:token};
 let loading="",handlers=new Map(),calls=[],failNext=false,forcePhotoFallback=false;
 globalThis.Deno={env:{get:k=>vars[k]},serve:fn=>handlers.set(loading,fn),readFile:async()=>{throw Error("WASM_FIXTURE_HOLD");}};
-globalThis.fixtureMagick=new Proxy({}, {get:()=>()=>{throw Error("MAGICK_FIXTURE_HOLD");}});
+globalThis.fixtureMagick=await import("file:///opt/bp-magick/node_modules/@imagemagick/magick-wasm/dist/index.mjs");
+globalThis.Deno.readFile=async()=>new Uint8Array(fs.readFileSync("/opt/bp-magick/node_modules/@imagemagick/magick-wasm/dist/magick.wasm"));
+const qrPNG=execFileSync("qrencode",["-o","-","-s","8","-m","4","BP-FIXTURE-NOT-PAYABLE"]);
 const master=E.BP_NET_MASTER,key=a=>createHmac("sha256",master).update("BP_SHARED_FENCE_STAGING_V1|"+a).digest("hex");
 const localRPC=(body,signature)=>JSON.parse(execFileSync("php",["/opt/pebisnis-business/network-fence-rpc.php"],{env:{PATH:E.PATH,BP_NETWORK_FIXTURE_ONLY:"1",BP_NET_ROOT:root,BP_NET_MASTER:master},input:JSON.stringify({body,signature}),encoding:"utf8",timeout:5000}));
 const client=a=>stagingClient(a,b=>createHmac("sha256",key(a)).update(b).digest("hex"),localRPC,()=>randomBytes(16).toString("hex"));
@@ -44,13 +46,13 @@ globalThis.bpFixtureEgress=async(url,init)=>{
  calls.push(method);const ambiguous=failNext;failNext=false;
  const c=await original("complete",{epoch,job,operation:op,outcome:ambiguous?"AMBIGUOUS":"ACK"});if(c.result!=="COMPLETED_MOCK"||ambiguous)throw Error("OUTCOME_UNKNOWN");
  if(method==="qris-create")return Response.json({success:true,data:{transaction_id:"fixture-int-"+randomBytes(8).toString("hex"),amount:Number(init.body.get("amount")),total_amount:Number(init.body.get("amount"))+1000,status:"pending",is_test:false,payment_url:"https://app.buatqris.site/fixture-payment",qr_url:"https://app.buatqris.site/fixture-qr"}});
- if(method==="qris-image"||method==="file")return new Response(new Uint8Array(256),{headers:{"content-type":"image/png"}});
+ if(method==="qris-image")return new Response(qrPNG,{headers:{"content-type":"image/png"}});if(method==="file")return new Response(new Uint8Array(256),{headers:{"content-type":"image/png"}});
  if(method==="sendPhoto"&&forcePhotoFallback&&!(init?.body instanceof FormData)){forcePhotoFallback=false;return Response.json({ok:false,error_code:400,description:"failed to get HTTP URL content"},{status:400});}
  return Response.json({ok:true,result:method==="getFile"?{file_path:"fixture/file.png",file_size:256}:method==="getChatMember"?{status:"member"}:method==="getChat"?{id:-990000001,username:"fixture"}:{message_id:100+calls.length}});
 };
 const ok=data=>({data,error:null}),err=message=>({data:null,error:{message}});
 const rpc=async(name,p={})=>{try{
- const keys={bp_create_checkout_candidate:["p_user","p_chat","p_product","p_base","p_discount","p_unique","p_coupon","p_amount"],bp_reserve_checkout_access:["p_order","p_kind","p_key"],bp_finish_checkout_access:["p_order","p_reservation","p_outcome","p_result"],bp_submit_proof_candidate:["p_user","p_order","p_message","p_file","p_path","p_mime","p_size"],internal_process_buatqris_webhook:["p_event_key","p_transaction_id","p_event_type","p_status","p_amount","p_total_amount","p_credit_amount","p_admin_fee","p_is_test","p_paid_at","p_payload"]};
+ const keys={bp_reserve_renewal:["p_order","p_user","p_chat","p_key"],bp_finish_delivery_request:["p_order","p_reservation","p_outcome","p_message"],bp_reserve_rejection_notice:["p_proof"],bp_create_checkout_candidate:["p_user","p_chat","p_product","p_base","p_discount","p_unique","p_coupon","p_amount"],bp_reserve_checkout_access:["p_order","p_kind","p_key"],bp_finish_checkout_access:["p_order","p_reservation","p_outcome","p_result"],bp_submit_proof_candidate:["p_user","p_order","p_message","p_file","p_path","p_mime","p_size"],internal_process_buatqris_webhook:["p_event_key","p_transaction_id","p_event_type","p_status","p_amount","p_total_amount","p_credit_amount","p_admin_fee","p_is_test","p_paid_at","p_payload"]};
  if(keys[name])return ok(json("select public."+name+"("+keys[name].map(k=>lit(p[k])).join(",")+")"));
  if(name==="internal_get_buatqris_configuration")return ok({enabled:true,account_id:"fixture",secret_token:"fixture",mode:"PRODUCTION",qris_method:"qris_two",signing_secret:secret});
  if(name==="telegram_get_runtime_configuration")return ok({bot_token:token});
@@ -77,6 +79,7 @@ for(const dir of fs.readdirSync(src)){fs.mkdirSync(dest+"/"+dir);const names=new
  for(const name of names){let file=src+"/"+dir+"/"+name;if(!fs.existsSync(file))file=origsrc+"/"+dir+"/"+name;let s=fs.readFileSync(file,"utf8");
  if(dir!=="_shared"){if(/\bfetch\(/.test(s))throw Error("RAW_FETCH");sites+=(s.match(/\bfencedFetch\(/g)||[]).length;}
  s=s.replace(/import\s*\{\s*createClient\s*\}\s*from\s*"npm:@supabase\/supabase-js@[^"]+";/g,"const {createClient}=globalThis.fixtureSDK;").replace(/import\s*\{([^}]*?)\}\s*from\s*"npm:@imagemagick\/magick-wasm@[^"]+";/g,(_,names)=>"const {"+names+"}=globalThis.fixtureMagick;").replace(/from\s*"([^"]+)\.ts"/g,'from "$1.mjs"');
+ s=s.replace(/import\.meta\.resolve\("npm:@imagemagick\/magick-wasm@0\.0\.30"\)/g,'"file:///opt/bp-magick/node_modules/@imagemagick/magick-wasm/dist/index.mjs"');
  const compiled=ts.transpileModule(s,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;fs.writeFileSync(dest+"/"+dir+"/"+name.replace(/\.ts$/,".mjs"),compiled);
  }}
 const modules={};for(const slug of fs.readdirSync(src).filter(s=>s!=="_shared")){loading=slug;modules[slug]=await import("file://"+dest+"/"+slug+"/index.mjs");}
@@ -95,7 +98,8 @@ const n=calls.length;await w.processPurchaseAccess({entity_id:oid(13)});ck(calls
 let p=await w.sendEpisodePhoto(token,990000000000017,"fixture/1.png","fixture");ck(p.message_id>0,"actual episode photo JSON egress");
 forcePhotoFallback=true;p=await w.sendEpisodePhoto(token,990000000000017,"fixture/1.png","fixture");ck(p.message_id>0&&calls.filter(x=>x==="sendPhoto").length===3,"actual episode photo explicit-reject multipart fallback");
 await w.telegramSendPhotoBytes(token,{chat_id:990000000000017,caption:"fixture",reply_markup:{inline_keyboard:[]}},new Uint8Array(128));ck(calls.filter(x=>x==="sendPhoto").length===4,"actual QRIS multipart photo egress");
-try{await w.createBrandedQrisPhoto(q,{buatqris_umkm_name:"fixture"});}catch{}ck(calls.includes("qris-image"),"actual QRIS image fetch fenced; image processing HOLD");
+const image=Buffer.from(await w.createBrandedQrisPhoto(q,{buatqris_umkm_name:"fixture"}));ck(image.readUInt32BE(16)===800&&image.readUInt32BE(20)===1100&&calls.includes("qris-image"),"actual QRIS ImageMagick renders 800x1100 PNG");
+const decoded=execFileSync("zbarimg",["--quiet","--raw","-"],{input:image,encoding:"utf8",stdio:["pipe","pipe","ignore"]}).trim();ck(decoded==="BP-FIXTURE-NOT-PAYABLE","branded QR preserves synthetic payload");
 await w.telegramCall(token,"deleteMessage",{chat_id:990000000000017,message_id:1});
 await w.telegramCall(token,"answerCallbackQuery",{callback_query_id:"fixture"});
 await w.telegramCall(token,"getChatMember",{chat_id:-990000001,user_id:990000000000017});
@@ -104,6 +108,41 @@ try{await w.processPaymentProof(token,uid(18),990000000000018,{message_id:188},{
 ck(calls.includes("file")&&uploaded===1&&row(18).status==="PENDING_VERIFICATION","actual proof worker download upload candidate RPC");
 const signed=async v=>{const body=JSON.stringify(v);return handlers.get("buatqris-webhook")(new Request("http://fixture.invalid",{method:"POST",headers:{"x-buatqris-signature":"sha256="+createHmac("sha256",secret).update(body).digest("hex")},body}));};
 rr=await signed({transaction_id:q.gateway_transaction_id,event:"payment.success",status:"success",amount:1,total_amount:1,is_test:false,paid_at:new Date().toISOString()});ck(rr.status===409&&row(17).status==="PENDING_PAYMENT","patched webhook propagates settlement REVIEW_HOLD");
+
+const ck18=(v,s)=>{if(!v)throw Error(s);console.log("PASS 24B8A18 "+s);};
+const created=res.find(x=>x.decision==="CREATED").order.id;
+ck18(sql("select round(extract(epoch from expires_at-created_at))::int from purchase_orders where id="+lit(created))==="840","checkout expiry matches Original 840 seconds");
+ck18(sql("select count(*) from scheduled_jobs where entity_id="+lit(created)+" and job_type='PURCHASE_ORDER_EXPIRE'")==="1","actual expiry triggers queue new order");
+sql("update system_settings set value=jsonb_set(value,'{enabled}','false') where key='bot.order_expiry'");
+ck18(json(create(uid(24),990000000000024)).decision==="CONFIG_HOLD","disabled expiry config fails closed");
+sql("update system_settings set value=jsonb_set(value,'{enabled}','true') where key='bot.order_expiry'");
+const actor="00000000-0000-4000-8000-000000000099";
+const admin=(i,p,d,amount=null,reference=null,reason=null,who=actor)=>"set fixture.actor="+lit(who)+";select public.bp_review_proof_candidate("+[oid(i),p,d,amount,reference,reason].map(lit).join(",")+")";
+const proof18=row(18).latest_payment_proof_id;
+ck18(json(admin(18,proof18,"REJECT",null,null,"Bukti fixture belum cocok")).decision==="REJECTED"&&row(18).status==="PENDING_PAYMENT","admin rejection atomically reopens payment");
+ck18(sql("select round(extract(epoch from expires_at-clock_timestamp()))::int between 830 and 840 from purchase_orders where id="+lit(oid(18)))==="t"&&sql("select count(*) from scheduled_jobs where entity_id="+lit(proof18)+" and job_type='PAYMENT_PROOF_REJECT_NOTIFY'")==="1","rejection renews expiry and queues one notice");
+ck18(json(admin(18,proof18,"REJECT",null,null,"Bukti fixture belum cocok")).decision==="REVIEW_HOLD","duplicate rejection denied");
+await w.processPaymentProofRejection({entity_id:proof18});
+ck18(sql("select review_notice_status from payment_proofs where id="+lit(proof18))==="SENT","actual rejection notice worker commits ACK");
+let count=calls.length;try{await w.processPaymentProofRejection({entity_id:proof18});}catch{}ck18(calls.length===count,"rejection notice restart cannot replay");
+const pf=json("select public.bp_submit_proof_candidate("+[uid(20),oid(20),200,"fixture-file",oid(20)+"/00000000-0000-4000-8000-000000000099.png","image/png",256].map(lit).join(",")+")");
+ck18(pf.decision==="PROOF_PENDING"&&json(admin(20,pf.proof_id,"APPROVE",1,"FIXTURE-BANK-20")).decision==="MANUAL_REVIEW_HOLD","ACC wrong verified amount held");
+ck18(json(admin(20,pf.proof_id,"APPROVE",100000,"FIXTURE-BANK-20")).decision==="SETTLED"&&row(20).status==="PAID","admin ACC uses candidate manual settlement");
+await w.processPurchaseAccess({entity_id:oid(20)});ck18(row(20).access_delivery_status==="SENT","ACC to paid-access worker mock end-to-end");
+const renew="select public.bp_reserve_renewal("+[oid(5),uid(5),990000000000005,"fixture-renewal-concurrent"].map(lit).join(",")+")";
+const oldCount=Number(sql("select count(*) from member_library_links where order_id="+lit(oid(5))));
+const races=await Promise.all(Array.from({length:12},()=>asyncSql(renew).then(JSON.parse)));
+ck18(races.filter(x=>x.decision==="RESERVED").length===1&&races.filter(x=>x.token).length===1,"12 concurrent renewal requests issue one token");
+const won=races.find(x=>x.decision==="RESERVED");
+ck18(sql("select count(*) from public.member_library_read("+lit(won.token)+")")==="365"&&Number(sql("select count(*) from member_library_links where order_id="+lit(oid(5))))===oldCount+1,"renewal valid and prior links retained");
+ck18(json("select public.bp_finish_delivery_request("+[oid(5),won.reservation,"AMBIGUOUS",null].map(lit).join(",")+")").decision==="HOLD"&&json(renew).decision==="DUPLICATE_HOLD","renewal ambiguity and replay held");
+await w.processLibraryRenewal(oid(13),uid(13),990000000000013,"fixture-renewal-worker-13",token);
+ck18(sql("select state from private.bp_delivery_requests where request_key='renewal-fixture-renewal-worker-13'")==="DONE","actual renewal worker reserve send and finish");
+count=calls.length;try{await w.processLibraryRenewal(oid(13),uid(13),990000000000013,"fixture-renewal-worker-13",token);}catch{}ck18(calls.length===count,"renewal worker replay no second send");
+await w.processPurchaseOrderExpiry({entity_id:oid(13),payload:{expiry_revision:row(13).expiry_revision||1}});
+ck18(calls.length===count&&row(13).status==="PAID","actual expiry worker does not expire paid order");
+console.log("BP_FUNCTIONAL_CLOSURE_PASS "+JSON.stringify({renewal:true,admin_rpc:true,expiry_seconds:840,actual_sent:0,actual_payments:0,live_locked:true}));
+
 failNext=true;try{await w.ensureBuatQrisTransaction(row(19),{buatqris_enabled:true});}catch{}ck(row(19).gateway_transaction_id===null&&sql("select state from private.bp_checkout_access_operations where order_id="+lit(oid(19)))==="HOLD","actual QRIS ambiguous outcome quarantined");
 const before=calls.length;try{await w.ensureBuatQrisTransaction(row(19),{buatqris_enabled:true});}catch{}ck(calls.length===before,"worker retry cannot recreate ambiguous QRIS");
 ck((await control("inspect")).state.phase==="HOLD","shared fence remains HOLD after ambiguous provider outcome");
