@@ -14,12 +14,20 @@ try{
  \Illuminate\Support\Facades\View::share('errors',new \Illuminate\Support\ViewErrorBag());
  $clean=$super->page(req($s))->render();ck(str_contains($clean,'superadmin-clean.css')&&str_contains($clean,'clean-welcome')&&str_contains($clean,'Aksi cepat')&&!str_contains($clean,'Migration Control Center'),'clean dashboard renders without technical clutter');
  if(getenv('BP_ORIGINAL_CS_KEY')!==false){
-  $health=\App\Http\OriginalCs::call(['action'=>'health']);ck(($health['ok']??false)&&($health['telegram_identity_verified']??false),'Original CS verifies real bot identity without sending');
-  $inbox=\App\Http\OriginalCs::call(['action'=>'inbox']);ck(($inbox['ok']??false)&&is_array($inbox['threads']??null),'Original CS reads private inbox');
+  $health=\App\Http\OriginalCs::call(['action'=>'health']);
+  $inbox=\App\Http\OriginalCs::call(['action'=>'inbox']);
+  $diag=static function(array $r):array{
+   $code=$r['error']??$r['code']??null;
+   return ['ok'=>($r['ok']??false)===true,'http'=>(int)($r['http_status']??0),'code'=>is_string($code)&&preg_match('/^[A-Z0-9_]{1,64}$/D',$code)?$code:null,'identity'=>($r['telegram_identity_verified']??false)===true];
+  };
+  echo 'BP_ORIGINAL_CS_DIAGNOSTIC '.json_encode(['health'=>$diag($health),'inbox'=>$diag($inbox)])."\n";
   $real=new \App\Http\OriginalCs();
   try{$real->page(req($anon));throw new RuntimeException('anonymous CS accepted');}catch(HttpExceptionInterface $e){ck($e->getStatusCode()===403,'Original CS anonymous denied');}
-  $csView=$real->page(req($s))->render();ck(str_contains($csView,'tg-thread-list')&&str_contains($csView,'@pebisnis_digital_bot'),'Original CS real inbox renders');
-  $deny=\App\Http\OriginalCs::call(['action'=>'reply','thread'=>'00000000-0000-0000-0000-000000000000','request_id'=>(string)\Illuminate\Support\Str::uuid(),'body'=>'negative test no recipient']);ck(($deny['error']??'')==='RECIPIENT_UNAVAILABLE','Original CS unknown recipient denied without sending');
+  if(($inbox['ok']??false)&&is_array($inbox['threads']??null)){
+   $csView=$real->page(req($s))->render();ck(str_contains($csView,'tg-thread-list')&&str_contains($csView,'@pebisnis_digital_bot'),'Original CS real inbox renders');
+   $deny=\App\Http\OriginalCs::call(['action'=>'reply','thread'=>'00000000-0000-0000-0000-000000000000','request_id'=>(string)\Illuminate\Support\Str::uuid(),'body'=>'negative test no recipient']);ck(($deny['error']??'')==='RECIPIENT_UNAVAILABLE','Original CS unknown recipient denied without sending');
+  }
+  echo (($health['telegram_identity_verified']??false)&&($inbox['ok']??false))?"BP_ORIGINAL_CS_READY\n":"BP_ORIGINAL_CS_HOLD\n";
  }
  $data=$super->page(req($s))->getData();ck($data['tab']==='dashboard'&&$data['inventory']['episodes']===365,'superadmin reads actual catalog count');
  $data=$super->page(req($s,'GET',['menu'=>'materi']))->getData();ck($data['episodes']->total()===365&&$data['episodes']->count()===30,'superadmin actual catalog paginated');

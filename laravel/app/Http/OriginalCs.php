@@ -10,13 +10,16 @@ final class OriginalCs{
   $key=(string)getenv('BP_ORIGINAL_CS_KEY');if(!preg_match('/^[a-f0-9]{64}$/D',$key))return ['ok'=>false,'error'=>'NOT_CONFIGURED'];
   try{
    $r=Http::withOptions(['allow_redirects'=>false,'verify'=>true])->withHeaders(['X-BP-CS-Key'=>$key])->asJson()->acceptJson()->connectTimeout(5)->timeout(25)->post(self::ENDPOINT,$data);
-   $j=$r->json();return is_array($j)?$j:['ok'=>false,'error'=>'INVALID_RESPONSE'];
+   $j=$r->json();if(!is_array($j))return ['ok'=>false,'error'=>'INVALID_RESPONSE','http_status'=>$r->status()];
+   $j['http_status']=$r->status();return $j;
   }catch(\Throwable){return ['ok'=>false,'error'=>'CONNECTION_UNKNOWN'];}
  }
  public function page(Request $r){
   PilotWeb::bridgePrincipal($r);
   $data=$r->validate(['thread'=>'nullable|uuid']);$thread=$data['thread']??null;
   $inbox=self::call(['action'=>'inbox','thread'=>$thread]);
+  $health=self::call(['action'=>'health']);
+  $inbox['reply_ready']=($health['ok']??false)&&($health['telegram_identity_verified']??false);
   return view('business.original-cs',['inbox'=>$inbox,'requestId'=>(string)Str::uuid()]);
  }
  public function reply(Request $r){
