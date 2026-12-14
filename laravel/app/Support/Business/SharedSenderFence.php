@@ -6,8 +6,9 @@ final class SharedSenderFence{
  private PDO $db;
  private bool $fixture;
  public function __construct(string $path){
-  MockTransport::guard();
-  $this->fixture=PHP_SAPI==='cli'&&preg_match('~^/pilot-private/cross-system-fence/test-[a-f0-9]{24}/fence\.sqlite$~D',$path)===1;
+  $networkFixture=PHP_SAPI==='cli'&&getenv('BP_NETWORK_FIXTURE_ONLY')==='1'&&preg_match('~^/tmp/bp-netstage-[a-f0-9]{24}/fence\.sqlite$~D',$path)===1;
+  if($networkFixture){if(getenv('APP_KEY')!==false||getenv('DB_PASSWORD')!==false||getenv('SUPABASE_SERVICE_ROLE_KEY')!==false)throw new \RuntimeException('FIXTURE_ENV_DENIED');}else MockTransport::guard();
+  $this->fixture=$networkFixture||PHP_SAPI==='cli'&&preg_match('~^/pilot-private/cross-system-fence/test-[a-f0-9]{24}/fence\.sqlite$~D',$path)===1;
   if(!$this->fixture&&$path!=='/pilot-private/cross-system-fence/state.sqlite')throw new \RuntimeException('FENCE_SCOPE_DENIED');
   if(is_link($path)||is_link(dirname($path)))throw new \RuntimeException('FENCE_PATH_DENIED');
   $this->db=new PDO('sqlite:'.$path,null,null,[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION]);chmod($path,0600);
