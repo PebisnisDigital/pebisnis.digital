@@ -1,3 +1,4 @@
+import { fencedFetch } from "../_shared/prep-egress.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.112.2";
 
 const url = Deno.env.get("SUPABASE_URL") ?? "";
@@ -15,21 +16,21 @@ function getServerKey(): string {
 }
 
 const serviceKey = getServerKey();
+const token = Deno.env.get("TELEGRAM_BOT_TOKEN") ?? "";
 const supabase = createClient(url, serviceKey, { auth: { persistSession: false } });
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
 Deno.serve(async (request) => {
+  if (Deno.env.get("BP_NETWORK_FIXTURE_ONLY") !== "1" || Deno.env.get("SUPABASE_URL") !== "http://fixture.invalid" || Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") !== "synthetic-role-key") return new Response("PREPARATION_LOCKED",{status:503});
+
   if (request.method !== "POST") return json({ error: "METHOD_NOT_ALLOWED" }, 405);
   const supplied = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
   if (!supplied) return json({ error: "UNAUTHORIZED" }, 401);
-  if (!url || !serviceKey) return json({ error: "CONFIGURATION_MISSING" }, 503);
+  if (!url || !serviceKey || !token) return json({ error: "CONFIGURATION_MISSING" }, 503);
   const authorization = await supabase.rpc("job_worker_verify_secret", { p_secret: supplied });
   if (authorization.error) return json({ error: "AUTHORIZATION_FAILED" }, 503);
   if (authorization.data !== true) return json({ error: "UNAUTHORIZED" }, 401);
-  const runtime = await supabase.rpc("telegram_get_runtime_configuration");
-  const token = runtime.data && typeof runtime.data === "object" ? String((runtime.data as { bot_token?: string }).bot_token ?? "") : "";
-  if (runtime.error || !token) return json({ error: "TELEGRAM_CONFIGURATION_MISSING" }, 503);
 
   const leaseToken = crypto.randomUUID();
   const { data, error } = await supabase.rpc("system_alert_claim", { p_lease_token: leaseToken });
@@ -42,7 +43,7 @@ Deno.serve(async (request) => {
       ? `✅ NORMAL KEMBALI\n\n${keyLabels[row.incident_key] ?? row.incident_key} sudah pulih.\nGangguan dibuka: ${new Date(row.opened_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB.`
       : `🚨 GANGGUAN SISTEM\n\nBagian: ${keyLabels[row.incident_key] ?? row.incident_key}\nStatus: ${row.severity}\n\n${row.detail}\n\nPeriksa Web Admin sekarang.`;
     try {
-      const response = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ chat_id: row.recipient_chat_id, text, reply_markup: { inline_keyboard: [[{ text: "PERIKSA SISTEM", url: row.admin_url }]] } }) });
+      const response = await fencedFetch(`https://api.telegram.org/bot${token}/sendMessage`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ chat_id: row.recipient_chat_id, text, reply_markup: { inline_keyboard: [[{ text: "PERIKSA SISTEM", url: row.admin_url }]] } }) });
       const result = await response.json().catch(() => ({})) as { ok?: boolean; result?: { message_id?: number }; error_code?: number };
       if (!response.ok || !result.ok) throw new Error(`TELEGRAM_${result.error_code ?? response.status}`);
       const completed = await supabase.rpc("system_alert_complete", { p_delivery_id: row.delivery_id, p_lease_token: leaseToken, p_status: "SENT", p_message_id: result.result?.message_id ?? null, p_failure_code: null });

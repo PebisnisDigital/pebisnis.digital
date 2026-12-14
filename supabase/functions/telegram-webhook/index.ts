@@ -1,3 +1,4 @@
+import { fencedFetch } from "../_shared/prep-egress.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.112.2";
 import { createTelegramWebhookHandler } from "../_shared/telegram-contract.ts";
 import { jsonResponse } from "../_shared/http.ts";
@@ -62,7 +63,7 @@ async function requireSuperAdmin(request: Request): Promise<{ userId: string } |
 }
 
 async function telegramCall<T>(token: string, method: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`https://api.telegram.org/bot${token}/${method}`, init);
+  const response = await fencedFetch(`https://api.telegram.org/bot${token}/${method}`, init);
   const result = await response.json() as { ok?: boolean; result?: T; description?: string; error_code?: number };
   if (!response.ok || !result.ok || result.result === undefined) {
     throw new TelegramApiError(method, result.description ?? null, result.error_code ?? null);
@@ -217,6 +218,8 @@ async function receiveTelegramUpdate(request: Request): Promise<Response> {
 }
 
 Deno.serve(async (request) => {
+  if (Deno.env.get("BP_NETWORK_FIXTURE_ONLY") !== "1" || Deno.env.get("SUPABASE_URL") !== "http://fixture.invalid" || Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") !== "synthetic-role-key") return new Response("PREPARATION_LOCKED",{status:503});
+
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders });
   if (request.method === "PUT") return withCors(await configureWebhook(request));
   if (request.method === "GET") return withCors(await getBotStatus(request));

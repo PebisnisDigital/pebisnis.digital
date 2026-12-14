@@ -1,3 +1,4 @@
+import { fencedFetch } from "../_shared/prep-egress.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.112.2";
 import {
   Drawables,
@@ -425,7 +426,7 @@ function retryAt(attemptCount: number): string {
 async function telegramCall<T>(token: string, method: string, body: Record<string, unknown>): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
+    response = await fencedFetch(`https://api.telegram.org/bot${token}/${method}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
@@ -558,7 +559,7 @@ async function sendEpisodePhoto(
       form.set("photo", blob, filename);
       let response: Response;
       try {
-        response = await fetch(`https://api.telegram.org/bot${token}/sendPhoto`, { method: "POST", body: form });
+        response = await fencedFetch(`https://api.telegram.org/bot${token}/sendPhoto`, { method: "POST", body: form });
       } catch { throw new TelegramApiError(0, "NETWORK_OUTCOME_UNKNOWN", true); }
       let payload: TelegramApiEnvelope<SentMessage>;
       try { payload = await response.json() as TelegramApiEnvelope<SentMessage>; }
@@ -599,7 +600,7 @@ async function telegramSendPhotoBytes(
 
   let response: Response;
   try {
-    response = await fetch(`https://api.telegram.org/bot${token}/sendPhoto`, {
+    response = await fencedFetch(`https://api.telegram.org/bot${token}/sendPhoto`, {
       method: "POST",
       body: form,
     });
@@ -912,7 +913,7 @@ function drawBitmapText(draw: Drawables, value: string, x: number, y: number, sc
 
 async function createBrandedQrisPhoto(order: PurchaseOrder, settings: CheckoutSettings): Promise<Uint8Array> {
   if (!order.gateway_qr_url?.startsWith("https://")) throw new Error("QRIS_IMAGE_URL_MISSING");
-  const response = await fetch(order.gateway_qr_url, { signal: AbortSignal.timeout(12_000) });
+  const response = await fencedFetch(order.gateway_qr_url, { signal: AbortSignal.timeout(12_000) });
   const contentType = (response.headers.get("content-type") ?? "image/png").split(";")[0].trim().toLowerCase();
   const qrBytes = new Uint8Array(await response.arrayBuffer());
   if (!response.ok || !contentType.startsWith("image/") || qrBytes.length < 100 || qrBytes.length > 5_000_000) {
@@ -983,65 +984,24 @@ async function sendCheckoutQrisPhoto(
 }
 
 async function ensureBuatQrisTransaction(order: PurchaseOrder, settings: CheckoutSettings): Promise<PurchaseOrder> {
-  if (!settings.buatqris_enabled) return order;
-
-  const { data: configData, error: configError } = await supabase.rpc("internal_get_buatqris_configuration");
-  if (configError || !configData || typeof configData !== "object") throw new Error("BUATQRIS_CONFIGURATION_READ_FAILED");
-  const config = configData as BuatQrisRuntimeConfig;
-  if (!config.enabled || !config.account_id || !config.secret_token) throw new Error("BUATQRIS_CONFIGURATION_INCOMPLETE");
-
-  const requestedIsTest = config.mode === "SANDBOX";
-  const existingTransactionMatchesMode = Boolean(
-    order.gateway_transaction_id
-    && order.gateway_payment_url
-    && Boolean(order.gateway_is_test) === requestedIsTest
-    && Number(order.gateway_requested_amount_idr ?? order.amount_idr) === Math.round(order.amount_idr)
-  );
-  if (existingTransactionMatchesMode) return order;
-
-  const body = new URLSearchParams({
-    action: "api_create_qris",
-    account_id: config.account_id,
-    secret_token: config.secret_token,
-    amount: String(Math.max(1, Math.round(order.amount_idr))),
-    description: `${order.product_label} · ${order.order_number}`.slice(0, 180),
-    qris_method: config.qris_method,
-    callback_url: `${supabaseUrl}/functions/v1/buatqris-webhook`,
-  });
-  if (config.umkm_name.trim()) body.set("umkm_name", config.umkm_name.trim().slice(0, 15));
-  if (requestedIsTest) body.set("test", "1");
-
-  const response = await fetch("https://api.buatqris.site", {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
-    body,
-    signal: AbortSignal.timeout(15_000),
-  });
-  let result: BuatQrisCreateResponse;
-  try { result = await response.json() as BuatQrisCreateResponse; }
-  catch { throw new Error("BUATQRIS_INVALID_RESPONSE"); }
-  const transactionId = String(result.data?.transaction_id ?? "").trim();
-  const paymentUrl = String(result.data?.payment_url ?? "").trim();
-  const qrUrl = String(result.data?.qr_url ?? "").trim();
-  if (!response.ok || !result.success || !transactionId || !paymentUrl || !qrUrl) {
-    throw new Error(`BUATQRIS_CREATE_FAILED:${String(result.message ?? response.status).slice(0, 120)}`);
-  }
-
-  const requestedAmount = Number(result.data?.amount ?? order.amount_idr);
-  const totalAmount = Number(result.data?.total_amount ?? requestedAmount);
-  const { data: saved, error: saveError } = await supabase.from("purchase_orders").update({
-    payment_gateway: "BUATQRIS",
-    gateway_transaction_id: transactionId,
-    gateway_payment_url: paymentUrl,
-    gateway_qr_url: qrUrl,
-    gateway_status: String(result.data?.status ?? "pending").toLowerCase(),
-    gateway_requested_amount_idr: Number.isSafeInteger(requestedAmount) ? requestedAmount : order.amount_idr,
-    gateway_total_amount_idr: Number.isSafeInteger(totalAmount) ? totalAmount : order.amount_idr,
-    gateway_is_test: requestedIsTest,
-    gateway_failure_code: null,
-  }).eq("id", order.id).select("id,order_number,user_id,product_label,amount_idr,base_amount_idr,discount_amount_idr,unique_code_amount_idr,coupon_code,private_chat_id,status,access_delivery_status,access_message_id,payment_gateway,gateway_transaction_id,gateway_payment_url,gateway_qr_url,gateway_status,gateway_requested_amount_idr,gateway_total_amount_idr,gateway_is_test").single();
-  if (saveError || !saved) throw new OutcomeUnknownError("BUATQRIS_CREATED_BUT_ORDER_SAVE_FAILED");
-  return saved as PurchaseOrder;
+ if(!settings.buatqris_enabled)return order;
+ if(order.gateway_transaction_id && order.gateway_payment_url && !order.gateway_is_test && Number(order.gateway_requested_amount_idr)===order.amount_idr)return order;
+ const {data: config,error: configError}=await supabase.rpc("internal_get_buatqris_configuration");
+ if(configError||!config?.enabled||!config.account_id||!config.secret_token||config.mode==="SANDBOX")throw new OutcomeUnknownError("QRIS_CONFIGURATION_HOLD");
+ const {data: reserve,error: reserveError}=await supabase.rpc("bp_reserve_checkout_access",{p_order:order.id,p_kind:"QRIS",p_key:"qris-"+order.id});
+ if(reserveError||reserve?.decision!=="RESERVED")throw new OutcomeUnknownError("QRIS_RESERVATION_HOLD");
+ const finish=async(outcome:string,result:Record<string,unknown>)=>supabase.rpc("bp_finish_checkout_access",{p_order:order.id,p_reservation:reserve.reservation,p_outcome:outcome,p_result:result});
+ try{
+  const body=new URLSearchParams({action:"api_create_qris",account_id:config.account_id,secret_token:config.secret_token,amount:String(reserve.amount),description:order.product_label+" · "+order.order_number,qris_method:config.qris_method,callback_url:supabaseUrl+"/functions/v1/buatqris-webhook"});
+  const response=await fencedFetch("https://api.buatqris.site",{method:"POST",headers:{"content-type":"application/x-www-form-urlencoded"},body,signal:AbortSignal.timeout(15000),redirect:"error"});
+  const result=await response.json();if(!response.ok||result.success!==true||!result.data)throw new OutcomeUnknownError("QRIS_PROVIDER_HOLD");
+  const raw=result.data;
+  const {data,error}=await finish("ACK",{transaction_id:raw.transaction_id,amount:raw.amount,total_amount:raw.total_amount,status:raw.status,is_test:raw.is_test,payment_url:raw.payment_url,qr_url:raw.qr_url});
+  if(error||data?.decision!=="DONE")throw new OutcomeUnknownError("QRIS_SAVE_HOLD");
+  const saved=await supabase.from("purchase_orders").select("*").eq("id",order.id).single();
+  if(saved.error||!saved.data)throw new OutcomeUnknownError("QRIS_READ_HOLD");
+  return saved.data as PurchaseOrder;
+ }catch{await finish("AMBIGUOUS",{});throw new OutcomeUnknownError("QRIS_REQUIRES_RECONCILIATION");}
 }
 
 async function getMemberIdentity(userId: string): Promise<MemberIdentity> {
@@ -1160,7 +1120,7 @@ async function processPaymentProof(
     "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "application/pdf": "pdf",
   };
   const storagePath = `${order.id}/${crypto.randomUUID()}.${extensionByMime[candidate.mimeType]}`;
-  const download = await fetch(`https://api.telegram.org/file/bot${token}/${telegramFile.file_path}`);
+  const download = await fencedFetch(`https://api.telegram.org/file/bot${token}/${telegramFile.file_path}`);
   if (!download.ok) throw new Error(`PAYMENT_PROOF_DOWNLOAD_FAILED:${download.status}`);
   const payload = await download.arrayBuffer();
   if (payload.byteLength <= 0 || payload.byteLength > 10 * 1024 * 1024) throw new Error("PAYMENT_PROOF_DOWNLOAD_SIZE_INVALID");
@@ -1169,21 +1129,10 @@ async function processPaymentProof(
   });
   if (uploaded.error) throw new Error("PAYMENT_PROOF_STORAGE_UPLOAD_FAILED");
 
-  const submitted = await supabase.rpc("submit_payment_proof", {
-    p_user_id: userId,
-    p_order_id: order.id,
-    p_telegram_message_id: message.message_id,
-    p_telegram_file_id: candidate.fileId,
-    p_telegram_file_unique_id: candidate.fileUniqueId,
-    p_storage_path: storagePath,
-    p_media_type: candidate.mediaType,
-    p_mime_type: candidate.mimeType,
-    p_file_size: payload.byteLength,
-    p_original_name: candidate.originalName,
-  });
-  if (submitted.error) {
-    await supabase.storage.from("payment-proofs").remove([storagePath]);
-    throw new Error("PAYMENT_PROOF_SAVE_FAILED");
+  const submitted=await supabase.rpc("bp_submit_proof_candidate",{p_user:userId,p_order:order.id,p_message:message.message_id,p_file:candidate.fileId,p_path:storagePath,p_mime:candidate.mimeType,p_size:payload.byteLength});
+  if(submitted.error || !["PROOF_PENDING","DUPLICATE_PROOF"].includes(submitted.data?.decision)){
+   // Preserve object for reconciliation if database outcome is unknown; do not erase a possibly committed proof.
+   throw new OutcomeUnknownError("PAYMENT_PROOF_REVIEW_HOLD");
   }
   await sendReservedText(token, chatId, deliveryId,
     `✅ Bukti transfer ${order.order_number} sudah diterima.\n\nStatus: MENUNGGU VERIFIKASI\nFollow-up pembayaran dihentikan sementara.`);
@@ -1574,76 +1523,16 @@ async function processCheckoutRequest(
     : randomUnique;
   const finalAmount = Math.max(1, baseAmount - discountAmount + uniqueAmount);
 
-  const pendingOrderResult = await supabase.from("purchase_orders")
-    .select("id,order_number,user_id,product_label,amount_idr,base_amount_idr,discount_amount_idr,unique_code_amount_idr,coupon_code,private_chat_id,status,access_delivery_status,access_message_id,payment_gateway,gateway_transaction_id,gateway_payment_url,gateway_qr_url,gateway_status,gateway_requested_amount_idr,gateway_total_amount_idr,gateway_is_test")
-    .eq("user_id", userId).eq("status", "PENDING_PAYMENT").maybeSingle();
-  if (pendingOrderResult.error) throw new Error("PENDING_ORDER_READ_FAILED");
-  let orderData = pendingOrderResult.data;
-
-  if (!orderData) {
-    const created = await supabase.from("purchase_orders").insert({
-      user_id: userId,
-      product_label: settings.product_label.trim(),
-      base_amount_idr: baseAmount,
-      discount_amount_idr: discountAmount,
-      unique_code_amount_idr: uniqueAmount,
-      coupon_code: validCoupon ? couponCode : null,
-      amount_idr: finalAmount,
-      private_chat_id: chatId,
-      status: "PENDING_PAYMENT",
-      source: "BOT",
-    }).select("id,order_number,user_id,product_label,amount_idr,base_amount_idr,discount_amount_idr,unique_code_amount_idr,coupon_code,private_chat_id,status,access_delivery_status,access_message_id,payment_gateway,gateway_transaction_id,gateway_payment_url,gateway_qr_url,gateway_status,gateway_requested_amount_idr,gateway_total_amount_idr,gateway_is_test").single();
-    if (created.error?.code === "23505") {
-      const existing = await supabase.from("purchase_orders")
-        .select("id,order_number,user_id,product_label,amount_idr,base_amount_idr,discount_amount_idr,unique_code_amount_idr,coupon_code,private_chat_id,status,access_delivery_status,access_message_id,payment_gateway,gateway_transaction_id,gateway_payment_url,gateway_qr_url,gateway_status,gateway_requested_amount_idr,gateway_total_amount_idr,gateway_is_test")
-        .eq("user_id", userId).eq("status", "PENDING_PAYMENT").maybeSingle();
-      if (existing.error || !existing.data) throw new Error("PENDING_ORDER_RACE_RECOVERY_FAILED");
-      orderData = existing.data;
-    } else if (created.error || !created.data) {
-      throw new Error("PENDING_ORDER_CREATE_FAILED");
-    } else {
-      orderData = created.data;
-    }
-  }
-
-  if (orderData && Number(orderData.base_amount_idr ?? orderData.amount_idr) !== baseAmount) {
-    const effectiveCouponCode = String(couponCode ?? orderData.coupon_code ?? "").trim().toUpperCase();
-    const effectiveCouponValid = Boolean(
-      effectiveCouponCode
-      && settings.coupon_enabled
-      && effectiveCouponCode === settings.coupon_code.trim().toUpperCase(),
-    );
-    const refreshedDiscount = effectiveCouponValid
-      ? settings.coupon_discount_type === "PERCENT"
-        ? Math.min(baseAmount, Math.floor(baseAmount * Math.max(0, settings.coupon_discount_value) / 100))
-        : Math.min(baseAmount, Math.max(0, Math.round(settings.coupon_discount_value)))
-      : 0;
-    const previousUniqueAmount = Number(orderData.unique_code_amount_idr ?? 0);
-    const refreshedUniqueAmount = settings.unique_code_enabled
-      ? Number.isSafeInteger(previousUniqueAmount) && previousUniqueAmount !== 0 ? previousUniqueAmount : uniqueAmount
-      : 0;
-    const refreshedTotal = Math.max(1, baseAmount - refreshedDiscount + refreshedUniqueAmount);
-    const refreshed = await supabase.from("purchase_orders").update({
-      product_label: settings.product_label.trim(),
-      base_amount_idr: baseAmount,
-      discount_amount_idr: refreshedDiscount,
-      unique_code_amount_idr: refreshedUniqueAmount,
-      coupon_code: effectiveCouponValid ? effectiveCouponCode : null,
-      amount_idr: refreshedTotal,
-      gateway_failure_code: null,
-    }).eq("id", orderData.id).eq("status", "PENDING_PAYMENT")
-      .select("id,order_number,user_id,product_label,amount_idr,base_amount_idr,discount_amount_idr,unique_code_amount_idr,coupon_code,private_chat_id,status,access_delivery_status,access_message_id,payment_gateway,gateway_transaction_id,gateway_payment_url,gateway_qr_url,gateway_status,gateway_requested_amount_idr,gateway_total_amount_idr,gateway_is_test").single();
-    if (refreshed.error || !refreshed.data) throw new Error("PENDING_ORDER_PRICE_REFRESH_FAILED");
-    orderData = refreshed.data;
-  }
-
+  const {data: checkout,error: checkoutError}=await supabase.rpc("bp_create_checkout_candidate",{p_user:userId,p_chat:chatId,p_product:settings.product_label.trim(),p_base:baseAmount,p_discount:discountAmount,p_unique:uniqueAmount,p_coupon:validCoupon?couponCode:null,p_amount:finalAmount});
+  if(checkoutError||!["CREATED","EXISTING"].includes(checkout?.decision))throw new OutcomeUnknownError("CHECKOUT_REVIEW_HOLD");
+  const orderData=checkout.order;
   let order = orderData as PurchaseOrder;
   if (settings.buatqris_enabled) {
     try {
       order = await ensureBuatQrisTransaction(order, settings);
     } catch (buatqrisError) {
       await supabase.from("purchase_orders").update({ gateway_failure_code: buatqrisError instanceof Error ? buatqrisError.message.slice(0, 160) : "BUATQRIS_CREATE_FAILED" }).eq("id", order.id);
-      if (!manualReady) throw buatqrisError;
+      throw buatqrisError;
     }
   }
   const statusSettings = { ...DEFAULT_ADMIN_NOTIFICATIONS, ...((await getSetting<Partial<AdminNotificationSettings>>("bot.admin_notifications")) ?? {}) };
@@ -2014,7 +1903,7 @@ async function processFollowUpStep(job: Record<string, unknown>) {
       await supabase.from("purchase_orders").update({
         gateway_failure_code: buatqrisError instanceof Error ? buatqrisError.message.slice(0, 160) : "BUATQRIS_CREATE_FAILED",
       }).eq("id", order.id);
-      if (!checkoutSettings.manual_enabled) throw buatqrisError;
+      throw buatqrisError;
     }
   }
   const personalizedMessage = renderPersonalizedText(String(step.message_text), identity, order);
@@ -2074,70 +1963,26 @@ async function processFollowUpStep(job: Record<string, unknown>) {
   }
 }
 
-async function issueMemberLibraryUrl(orderId: string): Promise<string | null> {
-  const {data,error}=await supabase.rpc("member_library_issue",{p_order_id:orderId});
-  if(error)throw new Error("MEMBER_LIBRARY_LINK_ISSUE_FAILED");
-  if(typeof data!=="string"||! /^[0-9a-f]{64}$/.test(data))return null;
-  return "https://pebisnisdigital-sepia.vercel.app/akses#token="+data;
+async function issueMemberLibraryUrl(_orderId: string): Promise<string | null> {
+ throw new OutcomeUnknownError("EXPLICIT_RENEWAL_REQUIRES_REVIEW");
 }
 
 async function processPurchaseAccess(job: Record<string, unknown>) {
-  const orderId = String(job.entity_id ?? "");
-  if (!orderId) throw new Error("PURCHASE_ORDER_ID_MISSING");
-  const { data: orderData, error: orderError } = await supabase.from("purchase_orders")
-    .select("id,order_number,user_id,product_label,amount_idr,private_chat_id,status,access_delivery_status,access_message_id")
-    .eq("id", orderId).maybeSingle();
-  if (orderError || !orderData) throw new Error("PURCHASE_ORDER_NOT_FOUND");
-  const order = orderData as PurchaseOrder;
-  if (order.status !== "PAID") return;
-  if (order.access_delivery_status === "SENT" && order.access_message_id) return;
-  if (order.access_delivery_status === "OUTCOME_UNKNOWN") throw new OutcomeUnknownError("PURCHASE_ACCESS_REQUIRES_REVIEW");
-
-  const settings = { ...DEFAULT_CHECKOUT, ...((await getSetting<Partial<CheckoutSettings>>("bot.checkout")) ?? {}) };
-  const notificationSettings = { ...DEFAULT_ADMIN_NOTIFICATIONS, ...((await getSetting<Partial<AdminNotificationSettings>>("bot.admin_notifications")) ?? {}) };
-  if (!notificationSettings.paid_order_text.trim()) throw new Error("PURCHASE_ACCESS_TEXT_MISSING");
-  const identity = await getMemberIdentity(order.user_id);
-  const token = await getBotToken();
-  const body: Record<string, unknown> = {
-    chat_id: order.private_chat_id,
-    text: renderPersonalizedText(notificationSettings.paid_order_text.trim(), identity, order),
-  };
-  const libraryUrl = await issueMemberLibraryUrl(order.id);
-  if (libraryUrl) {
-    body.text = String(body.text) + "\n\n365 materi langsung terbuka. Link pribadi berlaku 30 hari. Ketik AKSES di bot untuk meminta link baru.";
-    body.reply_markup = { inline_keyboard: [[{ text: "Buka 365 Materi", url: libraryUrl }]] };
-  } else if (settings.access_button_text.trim() && /^https:\/\//i.test(settings.access_button_url.trim())) {
-    body.reply_markup = { inline_keyboard: [[{ text: settings.access_button_text.trim().slice(0, 64), url: settings.access_button_url.trim() }]] };
-  }
-
-  await supabase.from("purchase_orders").update({ access_delivery_status: "SENDING", access_failure_code: null }).eq("id", order.id);
-  try {
-    const sent = await telegramFormattedCall<SentMessage>(token, "sendMessage", body);
-    const saved = await supabase.from("purchase_orders").update({
-      access_delivery_status: "SENT",
-      access_message_id: sent.message_id,
-      access_sent_at: new Date().toISOString(),
-      access_failure_code: null,
-    }).eq("id", order.id);
-    if (saved.error) throw new OutcomeUnknownError("PURCHASE_ACCESS_SENT_BUT_SAVE_FAILED");
-  } catch (error) {
-    const telegramError = error instanceof TelegramApiError ? error : null;
-    if (telegramError?.code === 403 || /blocked|chat not found/i.test(telegramError?.description ?? "")) {
-      await supabase.rpc("set_telegram_contact_status", { p_user_id: order.user_id, p_contact_status: telegramError.code === 403 ? "BLOCKED" : "CHAT_NOT_FOUND" });
-      await supabase.from("purchase_orders").update({ access_delivery_status: "BLOCKED", access_failure_code: `TELEGRAM_${telegramError.code}` }).eq("id", order.id);
-      return;
-    }
-    if (error instanceof OutcomeUnknownError || telegramError?.outcomeUnknown) {
-      await supabase.from("purchase_orders").update({ access_delivery_status: "OUTCOME_UNKNOWN", access_failure_code: "TELEGRAM_OUTCOME_UNKNOWN" }).eq("id", order.id);
-      throw new OutcomeUnknownError(error instanceof Error ? error.message : "PURCHASE_ACCESS_OUTCOME_UNKNOWN");
-    }
-    const finalAttempt = Number(job.attempt_count ?? 0) >= Number(job.max_attempts ?? 4);
-    await supabase.from("purchase_orders").update({
-      access_delivery_status: finalAttempt ? "FAILED" : "QUEUED",
-      access_failure_code: telegramError ? `TELEGRAM_${telegramError.code}` : "PURCHASE_ACCESS_SEND_FAILED",
-    }).eq("id", order.id);
-    throw error;
-  }
+ const orderId=String(job.entity_id??"");
+ const {data:order,error:readError}=await supabase.from("purchase_orders").select("*").eq("id",orderId).maybeSingle();
+ if(readError||!order)throw new Error("PURCHASE_ORDER_NOT_FOUND");
+ if(order.status!=="PAID" || (order.access_delivery_status==="SENT" && order.access_message_id))return;
+ const token=await getBotToken();
+ const {data:reserve,error:reserveError}=await supabase.rpc("bp_reserve_checkout_access",{p_order:orderId,p_kind:"ACCESS",p_key:"access-"+orderId});
+ if(reserveError||reserve?.decision!=="RESERVED")throw new OutcomeUnknownError("ACCESS_REVIEW_HOLD");
+ const finish=async(outcome:string,result:Record<string,unknown>)=>supabase.rpc("bp_finish_checkout_access",{p_order:orderId,p_reservation:reserve.reservation,p_outcome:outcome,p_result:result});
+ try{
+  if(!/^[a-f0-9]{64}$/.test(reserve.token))throw new Error("ACCESS_TOKEN_HOLD");
+  const url="https://pebisnisdigital-sepia.vercel.app/akses#token="+reserve.token;
+  const sent=await telegramFormattedCall<SentMessage>(token,"sendMessage",{chat_id:reserve.chat_id,text:"Pembayaran terverifikasi. Buka 365 materi melalui link pribadi berikut.",reply_markup:{inline_keyboard:[[{text:"Buka 365 Materi",url}]]}});
+  const {data,error}=await finish("ACK",{message_id:sent.message_id});
+  if(error||data?.decision!=="DONE")throw new OutcomeUnknownError("ACCESS_SAVE_HOLD");
+ }catch{await finish("AMBIGUOUS",{});throw new OutcomeUnknownError("ACCESS_RECONCILIATION_HOLD");}
 }
 
 async function processPaymentProofRejection(job: Record<string, unknown>) {
@@ -2603,6 +2448,8 @@ async function recordRun(workerId: string, leased: number, succeeded: number, fa
 }
 
 Deno.serve(async (request) => {
+  if (Deno.env.get("BP_NETWORK_FIXTURE_ONLY") !== "1" || Deno.env.get("SUPABASE_URL") !== "http://fixture.invalid" || Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") !== "synthetic-role-key") return new Response("PREPARATION_LOCKED",{status:503});
+
   if (request.method !== "POST") return jsonResponse({ error: "METHOD_NOT_ALLOWED" }, 405, { allow: "POST" });
   const supplied = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
   if (!supplied) return jsonResponse({ error: "UNAUTHORIZED" }, 401);
@@ -2778,3 +2625,5 @@ Deno.serve(async (request) => {
   await recordRun(workerId, jobs?.length ?? 0, succeeded, failed);
   return jsonResponse({ ok: failed === 0, leased: jobs?.length ?? 0, succeeded, failed, deferred }, failed ? 207 : 200);
 });
+
+export { ensureBuatQrisTransaction, processPurchaseAccess, processCheckoutRequest, processPaymentProof, telegramCall, telegramSendPhotoBytes, sendEpisodePhoto, createBrandedQrisPhoto };

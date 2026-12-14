@@ -60,7 +60,7 @@ BEGIN
  ELSIF op.kind='QRIS' THEN
   tx:=p_result->>'transaction_id';
   IF o.status IS DISTINCT FROM 'PENDING_PAYMENT' OR o.expires_at<=clock_timestamp() OR o.gateway_transaction_id IS NOT NULL OR o.payment_gateway IS NOT NULL OR o.paid_at IS NOT NULL OR o.cancelled_at IS NOT NULL OR o.expired_at IS NOT NULL OR o.amount_idr<>op.expected_amount OR o.is_test OR coalesce(o.gateway_is_test,false) OR EXISTS(SELECT 1 FROM public.purchase_orders x WHERE x.workspace_id=o.workspace_id AND x.user_id=o.user_id AND x.product_label=o.product_label AND x.status='PAID' AND NOT x.is_test AND NOT coalesce(x.gateway_is_test,false)) THEN why:='ORDER_CHANGED';
-  ELSIF tx IS NULL OR tx !~ '^[A-Za-z0-9_-]{1,128}$' OR p_result->'is_test' IS DISTINCT FROM 'false'::jsonb OR p_result->>'status' IS DISTINCT FROM 'pending' OR p_result->>'amount' IS DISTINCT FROM op.expected_amount::text OR coalesce(p_result->>'total_amount','') !~ '^[1-9][0-9]{0,8}$' OR (p_result->>'total_amount')::bigint<op.expected_amount OR coalesce(p_result->>'payment_url','') !~ '^https://app[.]buatqris[.]site/[A-Za-z0-9_/?&=.%+-]{1,1000}$' OR coalesce(p_result->>'qr_url','') !~ '^https://app[.]buatqris[.]site/[A-Za-z0-9_/?&=.%+-]{1,1000}$' THEN why:='RESPONSE_MISMATCH';
+  ELSIF tx IS NULL OR tx !~ '^[A-Za-z0-9_-]{1,128}$' OR p_result->'is_test' IS DISTINCT FROM 'false'::jsonb OR p_result->>'status' IS DISTINCT FROM 'pending' OR p_result->>'amount' IS DISTINCT FROM op.expected_amount::text OR coalesce(p_result->>'total_amount','') !~ '^[1-9][0-9]{0,8}$' OR (p_result->>'total_amount')::bigint<op.expected_amount OR coalesce(p_result->>'payment_url','') !~ '^https://app[.]buatqris[.]site/[A-Za-z0-9_/?&=.%+-]{1,255}$' OR coalesce(p_result->>'qr_url','') !~ '^https://app[.]buatqris[.]site/[A-Za-z0-9_/?&=.%+-]{1,255}$' THEN why:='RESPONSE_MISMATCH';
   ELSE
    BEGIN
     UPDATE public.purchase_orders SET payment_gateway='BUATQRIS',gateway_transaction_id=tx,gateway_status='pending',gateway_requested_amount_idr=op.expected_amount,gateway_total_amount_idr=(p_result->>'total_amount')::bigint,gateway_payment_url=p_result->>'payment_url',gateway_qr_url=p_result->>'qr_url',gateway_is_test=false WHERE id=o.id;
@@ -104,7 +104,7 @@ CREATE FUNCTION public.bp_manual_settle_candidate(p_order uuid,p_proof uuid,p_am
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $$
 DECLARE o public.purchase_orders; a uuid:=auth.uid(); p public.payment_proofs;
 BEGIN
- IF a IS NULL OR NOT private.can_manage_payments() THEN RAISE EXCEPTION 'PAYMENT_ADMIN_ACCESS_REQUIRED'; END IF;
+ IF a IS NULL OR private.can_manage_payments() IS DISTINCT FROM true THEN RAISE EXCEPTION 'PAYMENT_ADMIN_ACCESS_REQUIRED'; END IF;
  o:=private.bp_lock_payment_order(p_order);
  IF private.actor_workspace_id_core(a) IS DISTINCT FROM o.workspace_id THEN RAISE EXCEPTION 'WORKSPACE_DENIED'; END IF;
  IF o.status='PAID' THEN RETURN jsonb_build_object('decision','ALREADY_PAID'); END IF;

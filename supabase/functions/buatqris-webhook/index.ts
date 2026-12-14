@@ -61,6 +61,8 @@ async function signBody(secret: string, body: string): Promise<string> {
 }
 
 Deno.serve(async (request: Request) => {
+  if (Deno.env.get("BP_NETWORK_FIXTURE_ONLY") !== "1" || Deno.env.get("SUPABASE_URL") !== "http://fixture.invalid" || Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") !== "synthetic-role-key") return new Response("PREPARATION_LOCKED",{status:503});
+
   if (request.method !== "POST") return jsonResponse({ error: "METHOD_NOT_ALLOWED" }, 405, { allow: "POST" });
   if (!supabase) return jsonResponse({ error: "SERVICE_NOT_CONFIGURED" }, 503);
 
@@ -109,5 +111,6 @@ Deno.serve(async (request: Request) => {
     return jsonResponse({ error: notFound ? "ORDER_NOT_FOUND" : "PROCESSING_FAILED" }, notFound ? 404 : 503);
   }
 
+  if(data?.decision==='REVIEW_HOLD') return jsonResponse({received:true,decision:'REVIEW_HOLD'},409);
   return jsonResponse({ received: true, result: data });
 });
