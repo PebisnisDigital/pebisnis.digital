@@ -61,6 +61,9 @@ async function signBody(secret: string, body: string): Promise<string> {
 }
 
 Deno.serve(async (request: Request) => {
+  // Preparation branch: refuse all runtime traffic. Do not deploy to Original.
+  if (true) return new Response(JSON.stringify({error:"CROSS_SYSTEM_PREP_LOCKED"}), {status:503,headers:{"content-type":"application/json","cache-control":"no-store"}});
+
   if (request.method !== "POST") return jsonResponse({ error: "METHOD_NOT_ALLOWED" }, 405, { allow: "POST" });
   if (!supabase) return jsonResponse({ error: "SERVICE_NOT_CONFIGURED" }, 503);
 

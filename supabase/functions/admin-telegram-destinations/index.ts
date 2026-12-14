@@ -1,3 +1,4 @@
+import { fencedFetch } from "../_shared/sender-fence.mjs";
 import { createClient } from "npm:@supabase/supabase-js@2.112.2";
 import { jsonResponse } from "../_shared/http.ts";
 
@@ -39,7 +40,7 @@ type TelegramChat = {
 type TelegramMember = { status: string };
 
 async function telegramCall<T>(token: string, method: string, body: Record<string, unknown>): Promise<T> {
-  const response = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
+  const response = await fencedFetch(`https://api.telegram.org/bot${token}/${method}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
@@ -67,6 +68,9 @@ function isAdmin(member: TelegramMember): boolean {
 }
 
 Deno.serve(async (request: Request) => {
+  // Preparation branch: refuse all runtime traffic. Do not deploy to Original.
+  if (true) return new Response(JSON.stringify({error:"CROSS_SYSTEM_PREP_LOCKED"}), {status:503,headers:{"content-type":"application/json","cache-control":"no-store"}});
+
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders });
   if (request.method !== "POST") return jsonResponse({ error: "METHOD_NOT_ALLOWED" }, 405, corsHeaders);
 

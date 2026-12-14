@@ -1,3 +1,4 @@
+import { fencedFetch } from "../_shared/sender-fence.mjs";
 import { createClient } from "npm:@supabase/supabase-js@2.112.2";
 import {
   Drawables,
@@ -425,7 +426,7 @@ function retryAt(attemptCount: number): string {
 async function telegramCall<T>(token: string, method: string, body: Record<string, unknown>): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
+    response = await fencedFetch(`https://api.telegram.org/bot${token}/${method}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
@@ -558,7 +559,7 @@ async function sendEpisodePhoto(
       form.set("photo", blob, filename);
       let response: Response;
       try {
-        response = await fetch(`https://api.telegram.org/bot${token}/sendPhoto`, { method: "POST", body: form });
+        response = await fencedFetch(`https://api.telegram.org/bot${token}/sendPhoto`, { method: "POST", body: form });
       } catch { throw new TelegramApiError(0, "NETWORK_OUTCOME_UNKNOWN", true); }
       let payload: TelegramApiEnvelope<SentMessage>;
       try { payload = await response.json() as TelegramApiEnvelope<SentMessage>; }
@@ -599,7 +600,7 @@ async function telegramSendPhotoBytes(
 
   let response: Response;
   try {
-    response = await fetch(`https://api.telegram.org/bot${token}/sendPhoto`, {
+    response = await fencedFetch(`https://api.telegram.org/bot${token}/sendPhoto`, {
       method: "POST",
       body: form,
     });
@@ -912,7 +913,7 @@ function drawBitmapText(draw: Drawables, value: string, x: number, y: number, sc
 
 async function createBrandedQrisPhoto(order: PurchaseOrder, settings: CheckoutSettings): Promise<Uint8Array> {
   if (!order.gateway_qr_url?.startsWith("https://")) throw new Error("QRIS_IMAGE_URL_MISSING");
-  const response = await fetch(order.gateway_qr_url, { signal: AbortSignal.timeout(12_000) });
+  const response = await fencedFetch(order.gateway_qr_url, { signal: AbortSignal.timeout(12_000) });
   const contentType = (response.headers.get("content-type") ?? "image/png").split(";")[0].trim().toLowerCase();
   const qrBytes = new Uint8Array(await response.arrayBuffer());
   if (!response.ok || !contentType.startsWith("image/") || qrBytes.length < 100 || qrBytes.length > 5_000_000) {
@@ -1011,7 +1012,7 @@ async function ensureBuatQrisTransaction(order: PurchaseOrder, settings: Checkou
   if (config.umkm_name.trim()) body.set("umkm_name", config.umkm_name.trim().slice(0, 15));
   if (requestedIsTest) body.set("test", "1");
 
-  const response = await fetch("https://api.buatqris.site", {
+  const response = await fencedFetch("https://api.buatqris.site", {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
     body,
@@ -1160,7 +1161,7 @@ async function processPaymentProof(
     "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "application/pdf": "pdf",
   };
   const storagePath = `${order.id}/${crypto.randomUUID()}.${extensionByMime[candidate.mimeType]}`;
-  const download = await fetch(`https://api.telegram.org/file/bot${token}/${telegramFile.file_path}`);
+  const download = await fencedFetch(`https://api.telegram.org/file/bot${token}/${telegramFile.file_path}`);
   if (!download.ok) throw new Error(`PAYMENT_PROOF_DOWNLOAD_FAILED:${download.status}`);
   const payload = await download.arrayBuffer();
   if (payload.byteLength <= 0 || payload.byteLength > 10 * 1024 * 1024) throw new Error("PAYMENT_PROOF_DOWNLOAD_SIZE_INVALID");
@@ -2603,6 +2604,9 @@ async function recordRun(workerId: string, leased: number, succeeded: number, fa
 }
 
 Deno.serve(async (request) => {
+  // Preparation branch: refuse all runtime traffic. Do not deploy to Original.
+  if (true) return new Response(JSON.stringify({error:"CROSS_SYSTEM_PREP_LOCKED"}), {status:503,headers:{"content-type":"application/json","cache-control":"no-store"}});
+
   if (request.method !== "POST") return jsonResponse({ error: "METHOD_NOT_ALLOWED" }, 405, { allow: "POST" });
   const supplied = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
   if (!supplied) return jsonResponse({ error: "UNAUTHORIZED" }, 401);
