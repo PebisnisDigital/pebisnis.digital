@@ -158,6 +158,9 @@ try{
  ck($transferLogin->getStatusCode()===302&&str_ends_with($transferLogin->getTargetUrl(),'/admin')&&$anon->pull('bp_transfer_after_login')===true,'anonymous transfer GET redirects to login without disclosure');
  try{$manual->proof(req($anon),'00000000-0000-0000-0000-000000000000');throw new RuntimeException('anonymous proof accepted');}catch(HttpExceptionInterface $e){ck($e->getStatusCode()===403,'anonymous proof denied');}
  try{$manual->approve(req($anon,'POST',[]),'00000000-0000-0000-0000-000000000000');throw new RuntimeException('anonymous approval accepted');}catch(HttpExceptionInterface $e){ck($e->getStatusCode()===403,'anonymous transfer approval denied');}
+ $salesPage=$manual->admin(req($botOnly))->render();
+ ck(str_contains($salesPage,'Data Penjualan')&&str_contains($salesPage,'OMZET PENJUALAN LUNAS')&&str_contains($salesPage,'Export data'),'Mitra sales reference layout renders');
+ echo "BP_MITRA_SALES_UI_PASS\n";
  echo "BP_FAST_MANUAL_UI_PASS\n";
  $access=$fast->page(req($anon))->render();ck(str_contains($access,'Kode akses cadangan'),'stable /akses recovery shell renders');
  try{$fast->data(req($anon));throw new RuntimeException('anonymous library accepted');}catch(HttpExceptionInterface $e){ck($e->getStatusCode()===403,'unpaid web catalog denied');}
