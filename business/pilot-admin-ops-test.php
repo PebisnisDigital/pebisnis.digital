@@ -13,6 +13,7 @@ try{
  $super=new \App\Http\PilotWeb();$anon=new Store('super-anon',new ArraySessionHandler(60));$anon->start();ck($super->page(req($anon))->name()==='business.pilot-login','superadmin anonymous gets login');
  \Illuminate\Support\Facades\View::share('errors',new \Illuminate\Support\ViewErrorBag());
  $clean=$super->page(req($s))->render();ck(str_contains($clean,'superadmin-clean.css')&&str_contains($clean,'clean-welcome')&&str_contains($clean,'Aksi cepat')&&!str_contains($clean,'Migration Control Center'),'clean dashboard renders without technical clutter');
+ ck(!str_contains($clean,'Mitra Saya')&&!str_contains($clean,'href="/mitra"')&&str_contains($clean,'/superadmin/mitra'),'Superadmin has one partner management entry point');
  // CS auto-read needs same-origin script and fetch; other admin pages remain script-denied.
  $csRoute=(new \Illuminate\Routing\Route(['GET'],'admin/cs',fn()=>null))->name('bp.pilot.original-cs');
  $csReq=req($s);$csReq->setRouteResolver(fn()=>$csRoute);
