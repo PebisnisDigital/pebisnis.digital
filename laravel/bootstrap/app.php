@@ -30,6 +30,7 @@ return Application::configure(basePath: dirname(__DIR__))
     Route::post('/superadmin/mitra',[\App\Http\BotAdmin::class,'add'])->middleware('throttle:8,1');
     Route::post('/superadmin/mitra/{id}/bot',[\App\Http\BotAdmin::class,'changeBot'])->whereUuid('id')->middleware('throttle:8,1');
     Route::post('/superadmin/mitra/{id}/pemilik',[\App\Http\BotAdmin::class,'owner'])->whereUuid('id')->middleware('throttle:8,1');
+    Route::get('/mitra',[\App\Http\BotAdmin::class,'page']);
     Route::get('/admin',[\App\Http\BotAdmin::class,'page']);
     Route::post('/admin/login',[\App\Http\BotAdmin::class,'login'])->middleware('throttle:10,1');
     Route::post('/admin/logout',[\App\Http\BotAdmin::class,'logout']);

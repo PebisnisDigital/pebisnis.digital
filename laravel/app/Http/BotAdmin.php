@@ -69,7 +69,7 @@ final class BotAdmin{
    abort_unless(is_array($b)&&($b['kind']??null)==='PARTNER'&&($b['admin_enabled']??false)===true&&is_string($h)&&password_verify($pw,$h),403,'Email atau password tidak sesuai.');
    $r->session()->regenerate();$r->session()->put(['bp_partner_id'=>$b['id'],'bp_partner_sig'=>hash_hmac('sha256',$b['id'].':'.$b['admin_email'],$h)]);
   }
-  RateLimiter::clear($rate);$transfer=$r->session()->pull('bp_transfer_after_login',false)===true;$cs=$r->session()->pull('bp_cs_after_login',false)===true;return redirect(self::originalSignedIn($r)?($cs?'/admin/cs':($transfer?'/admin/transfer':'/admin')):'/admin');
+  RateLimiter::clear($rate);$transfer=$r->session()->pull('bp_transfer_after_login',false)===true;$cs=$r->session()->pull('bp_cs_after_login',false)===true;return redirect(self::originalSignedIn($r)?($cs?'/admin/cs':($transfer?'/admin/transfer':'/mitra')):'/mitra');
  }
  public function magicPage(){PilotApp::guard();return view('business.partner-magic');}
  public function magicRedeem(Request $r){
@@ -79,7 +79,7 @@ final class BotAdmin{
   // Do not retain any platform session or other tenant access.
   $r->session()->invalidate();$r->session()->regenerateToken();
   $r->session()->put(['bp_magic_business'=>$b['id'],'bp_magic_epoch'=>(int)$res['epoch'],'bp_magic_until'=>time()+7*86400]);
-  return redirect('/admin');
+  return redirect('/mitra');
  }
  public function magicManage(Request $r,string $id){
   self::super($r);$d=$r->validate(['change'=>'required|in:issue,revoke','confirm'=>'accepted']);
@@ -89,7 +89,7 @@ final class BotAdmin{
   if($d['change']==='revoke')return redirect('/superadmin/mitra')->with('notice','Magic link dan seluruh sesi magic link mitra dicabut.');
   return redirect('/superadmin/mitra')->with('partner_magic_once',['id'=>$id,'url'=>'https://pebisnisdigital.up.railway.app/mitra/masuk#'.$token,'expires'=>$res['expires_at']??null]);
  }
- public function logout(Request $r){$r->session()->invalidate();$r->session()->regenerateToken();return redirect('/admin');}
+ public function logout(Request $r){$r->session()->invalidate();$r->session()->regenerateToken();return redirect('/mitra');}
  public function branding(Request $r){
   $b=self::principal($r);abort_unless($b,403);
   $d=$r->validate(['brand_name'=>'required|string|min:2|max:100','brand_sender'=>'required|string|min:2|max:100','brand_color'=>'required|regex:/^#[A-Fa-f0-9]{6}$/D','brand_welcome'=>'nullable|string|max:1200','logo'=>'nullable|file|mimetypes:image/png,image/jpeg,image/webp|max:256','remove_logo'=>'nullable|in:1','expected_at'=>'required|date','confirm'=>'accepted']);

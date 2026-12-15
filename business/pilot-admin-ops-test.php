@@ -59,14 +59,13 @@ try{
   try{$gw->page(req($s,'POST',['_token'=>$s->token()]),'bot/connect');throw new RuntimeException('webhook path accepted');}catch(HttpExceptionInterface $e){ck($e->getStatusCode()===403,'one admin webhook changes fenced');}
   try{$gw->page(req($s,'POST',['_token'=>'wrong']),'mitra');throw new RuntimeException('bad csrf accepted');}catch(HttpExceptionInterface $e){ck($e->getStatusCode()===419,'one admin csrf denied');}
   ck(\App\Http\SuperadminGateway::link('https://pebisnis-v3-web-staging.up.railway.app/admin?menu=mitra')==='/admin/modul?menu=mitra'&&\App\Http\SuperadminGateway::link('https://other.example/admin')===null,'one admin redirect origin fenced');
-  foreach(['dashboard','saya','mitra','tambah','bot','lisensi','member','transaksi','cs','kalender','broadcast','followup','statistik','pembayaran'] as $menu){
+  foreach(['dashboard','saya','mitra','tambah','bot','lisensi','member','transaksi','kalender','broadcast','followup','statistik','pembayaran'] as $menu){
    $resp=$gw->page(req($s,'GET',['menu'=>$menu]));$markup=$resp->getContent();
    ck($resp->getStatusCode()===200&&str_contains($markup,'Dashboard Superadmin')&&str_contains($markup,'superadmin-clean.css')&&str_contains($markup,'clean-brand')&&!str_contains($markup,'action="https://pebisnis-v3-web-staging.up.railway.app/admin'),'one admin module '.$menu);
   }
-  $csHtml=$gw->page(req($s,'GET',['menu'=>'cs']))->getContent();
-  ck(str_contains($csHtml,'Pesan bot Original belum masuk'),'clean CS status remains explicit');
-  ck(str_contains($csHtml,'data-cs-layout="telegram"')&&str_contains($csHtml,'/cs-clean.css')&&str_contains($csHtml,'tg-thread-list')&&str_contains($csHtml,'tg-conversation'),'telegram CS layout rendered through unified admin');
-  ck(str_contains($csHtml,'/admin/modul/cs/template')&&!str_contains($csHtml,'action="/admin/cs/'),'telegram CS forms stay on unified origin');
+  $legacyCs=$gw->page(req($s,'GET',['menu'=>'cs']));
+  ck($legacyCs->getStatusCode()===302&&str_ends_with($legacyCs->getTargetUrl(),'/mitra?menu=cs'),'old platform CS redirects to Mitra');
+  try{$gw->page(req($s,'POST',['_token'=>$s->token()]),'cs/template');throw new RuntimeException('old platform CS mutation accepted');}catch(HttpExceptionInterface $e){ck($e->getStatusCode()===403,'old platform CS writes denied');}
   $resp=$gw->page(req($s),'analytics');ck($resp->getStatusCode()===200,'one admin analytics');
   $resp=$gw->page(req($s),'bank-materi');ck($resp->getStatusCode()===200,'one admin content module');
   $resp=$gw->page(req($s,'POST',['_token'=>$s->token()]),'mitra');ck($resp->getStatusCode()===303,'one admin form validation and redirect');
@@ -107,7 +106,7 @@ try{
  $botOnly->put('bp_original_bot_admin',hash_hmac('sha256','bot-admin:'.$a->email,$a->password_hash));
  ck(\App\Http\BotAdmin::originalSignedIn(req($botOnly))&&!\App\Http\PilotWeb::isSignedIn(req($botOnly)),'Original admin role is separate from platform role');
  $botPage=$botAdmin->page(req($botOnly))->render();
- ck(str_contains($botPage,'Admin Bot')&&str_contains($botPage,'Harga Produk')&&!str_contains($botPage,'Mitra Bisnis'),'bot admin dashboard uses own navigation');
+ ck(str_contains($botPage,'Mitra')&&str_contains($botPage,'Harga Produk')&&!str_contains($botPage,'Mitra Bisnis'),'bot admin dashboard uses own navigation');
  $partnerGate=$botAdmin->partners(req($botOnly));ck($partnerGate->getStatusCode()===302&&str_ends_with($partnerGate->getTargetUrl(),'/superadmin')&&$botOnly->pull('bp_superadmin_after_login')==='/superadmin/mitra','bot admin redirected to Superadmin login without platform access');
  $anonGate=$botAdmin->partners(req($anon));ck($anonGate->getStatusCode()===302&&$anon->pull('bp_superadmin_after_login')==='/superadmin/mitra','anonymous partners redirects to login');
  $salesGate=(new \App\Http\Partnership())->admin(req($anon));ck($salesGate->getStatusCode()===302&&$anon->pull('bp_superadmin_after_login')==='/superadmin/kemitraan','anonymous partnership sales redirects to login');

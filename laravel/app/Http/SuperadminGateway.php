@@ -44,7 +44,6 @@ final class SuperadminGateway{
   if(preg_match('~<aside class="sidebar">.*?</aside>~s',$body))$body=preg_replace_callback('~<aside class="sidebar">.*?</aside>~s',static fn()=>$sidebar,$body,1);
   else $body=preg_replace_callback('~(<body[^>]*>)~i',static fn($m)=>$m[1].$sidebar,$body,1);
   $bar='<nav aria-label="Superadmin utama" class="clean-module-back"><a href="/superadmin">← Dashboard Superadmin</a></nav>';
-  if($menu==='cs')$bar.='<p class="clean-cs-note">Mode uji mitra · Pesan bot Original belum masuk ke inbox ini. <a href="/admin/cs">Buka CS Original →</a></p>';
   if(preg_match('~<main\b[^>]*>~i',$body))$body=preg_replace('~(<main\b[^>]*>)~i','$1'.$bar,$body,1);
   return $body;
  }
@@ -52,7 +51,13 @@ final class SuperadminGateway{
   $out=[];foreach($data as $k=>$v){$n=$prefix===''?(string)$k:$prefix.'['.$k.']';if(is_array($v))$out=array_merge($out,self::flat($v,$n));else $out[$n]=$v;}return $out;
  }
  public function page(Request $r,?string $path=null){
-  $email=PilotWeb::bridgePrincipal($r);$key=(string)getenv('BP_SUPERADMIN_BRIDGE_KEY');
+  $email=PilotWeb::bridgePrincipal($r);
+  // Retire the legacy platform CS module; customer conversations belong to Mitra.
+  if($r->query('menu')==='cs'||$path==='cs'||(is_string($path)&&str_starts_with($path,'cs/'))){
+   abort_unless($r->isMethod('GET'),403);
+   return redirect('/mitra?menu=cs');
+  }
+  $key=(string)getenv('BP_SUPERADMIN_BRIDGE_KEY');
   abort_unless(preg_match('/^[a-f0-9]{64}$/D',$key),503,'Integrasi admin belum dikonfigurasi.');
   $method=$r->method();$target='/admin'.($path===null?'':'/'.$path);
   abort_unless(Bridge::allowed($method,$target),403,'Rute ini tidak tersedia selama LIVE OFF.');
